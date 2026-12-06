@@ -4,12 +4,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
+    <meta name="description" content="Dales Auto Sales - Quality used vehicles in Roseburg, Oregon.">
     <title>Dales Auto Sales | Coming Soon</title>
-
-    <meta name="description" content="Dales Auto Sales in Roseburg, Oregon. Quality used vehicles and automotive services. Proudly serving our community since 2003.">
-
-    <meta name="theme-color" content="#000000">
 
     <style>
         * {
@@ -18,288 +14,147 @@
 
         body {
             margin: 0;
-            background: #000000;
-            color: #ffffff;
+            padding: 30px 20px;
+            background: #000;
+            color: #fff;
             font-family: Arial, Helvetica, sans-serif;
-            min-height: 100vh;
-            min-height: 100dvh;
-            display: flex;
-            flex-direction: column;
             text-align: center;
-        }
-
-        .top-bar {
-            height: 5px;
-            background: #d71920;
-        }
-
-        main {
-            flex: 1;
+            min-height: 100vh;
             display: flex;
             align-items: center;
             justify-content: center;
-            padding: 40px 24px;
         }
 
         .container {
             width: 100%;
-            max-width: 850px;
+            max-width: 750px;
         }
 
         .logo {
             width: 100%;
-            max-width: 650px;
+            max-width: 550px;
             height: auto;
-            display: block;
-            margin: 0 auto 35px;
-        }
-
-        .status {
-            color: #ed3037;
-            font-size: 13px;
-            font-weight: bold;
-            letter-spacing: 5px;
-            text-transform: uppercase;
+            margin-bottom: 25px;
         }
 
         h1 {
-            font-size: clamp(28px, 5vw, 48px);
-            margin: 18px 0;
-            text-transform: uppercase;
-            letter-spacing: 2px;
+            font-size: 32px;
+            margin-bottom: 15px;
         }
 
-        .description {
-            color: #bbbbbb;
-            font-size: 18px;
-            line-height: 1.7;
-            max-width: 600px;
-            margin: 0 auto 25px;
+        p {
+            color: #ccc;
+            font-size: 17px;
+            line-height: 1.6;
         }
 
-        .open-status {
-            color: #ffffff;
-            font-size: 21px;
-            font-weight: bold;
-            margin: 25px 0 10px;
-        }
-
-        .contact-buttons {
+        .buttons {
             display: flex;
-            flex-wrap: wrap;
-            justify-content: center;
+            flex-direction: column;
+            align-items: center;
             gap: 15px;
-            margin: 25px auto;
+            margin: 30px 0;
         }
 
         .button {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            gap: 12px;
-            min-width: 240px;
-            padding: 17px 24px;
+            display: block;
+            width: 100%;
+            max-width: 360px;
+            padding: 17px 20px;
             border-radius: 6px;
-            color: #ffffff;
-            font-size: 16px;
-            font-weight: bold;
+            color: #fff;
             text-decoration: none;
-            transition: background 0.2s, transform 0.2s;
+            font-size: 17px;
+            font-weight: bold;
+            transition: 0.2s;
         }
 
         .button:hover {
+            filter: brightness(1.15);
             transform: translateY(-2px);
         }
 
-        .button:focus-visible {
-            outline: 3px solid white;
-            outline-offset: 4px;
+        .phone {
+            background: #333;
+            border: 1px solid #777;
         }
 
-        .call-button {
-            background: #d71920;
-        }
-
-        .call-button:hover {
-            background: #b5141a;
-        }
-
-        .facebook-button {
+        .facebook {
             background: #1877f2;
         }
 
-        .facebook-button:hover {
-            background: #125dc1;
+        .payment {
+            background: #218838;
         }
 
-        .button svg {
-            width: 22px;
-            height: 22px;
-            fill: currentColor;
-        }
-
-        .loading-bar {
-            width: 240px;
-            max-width: 100%;
-            height: 4px;
-            background: #252525;
-            margin: 35px auto;
-            border-radius: 4px;
-            overflow: hidden;
-        }
-
-        .loading-bar::after {
-            content: "";
-            display: block;
-            width: 40%;
-            height: 100%;
-            background: #d71920;
-            animation: loading 2.5s infinite ease-in-out;
-        }
-
-        @keyframes loading {
-            from {
-                transform: translateX(-100%);
-            }
-            to {
-                transform: translateX(350%);
-            }
-        }
-
-        .location {
-            font-size: 15px;
-            letter-spacing: 3px;
-            color: #dddddd;
-            text-transform: uppercase;
-        }
-
-        .established {
+        .payment-note {
             font-size: 13px;
-            color: #999999;
-            margin-top: 12px;
+            color: #aaa;
+            margin-top: -5px;
         }
 
         footer {
-            border-top: 1px solid #222222;
-            padding: 25px 15px;
-            font-size: 12px;
-            color: #999999;
+            margin-top: 40px;
+            font-size: 13px;
+            color: #888;
             line-height: 1.8;
-        }
-
-        @media (max-width: 600px) {
-            .contact-buttons {
-                flex-direction: column;
-                align-items: stretch;
-                max-width: 350px;
-            }
-
-            .button {
-                width: 100%;
-                min-width: 0;
-            }
-        }
-
-        @media (prefers-reduced-motion: reduce) {
-            .loading-bar::after {
-                animation: none;
-                width: 100%;
-            }
-
-            .button {
-                transition: none;
-            }
         }
     </style>
 </head>
 
 <body>
+    <main class="container">
 
-    <div class="top-bar"></div>
+        <img src="logo.png"
+             alt="Dales Auto Sales"
+             class="logo">
 
-    <main>
-        <div class="container">
+        <h1>Our New Website Is Coming Soon!</h1>
 
-            <img
-                src="logo.png"
-                alt="Dales Auto Sales - Since 2003"
-                class="logo"
-            >
+        <p>
+            We're working on a new online experience
+            to better serve our customers.
+        </p>
 
-            <div class="status">Coming Soon</div>
+        <p>
+            In the meantime, we're open for business!
+            Contact us for vehicle sales, financing,
+            automotive service and repair.
+        </p>
 
-            <h1>Website Under Construction</h1>
+        <div class="buttons">
 
-            <p class="description">
-                We're working on a new online experience
-                to better serve our customers.
-                <br><br>
-                Check back soon to explore our vehicle
-                inventory, automotive services and
-                everything Dales Auto Sales has to offer.
-            </p>
+            <a class="button phone"
+               href="tel:+15416799996">
+                Call Us: 541-679-9996
+            </a>
 
-            <div class="open-status">
-                We're Still Open for Business!
-            </div>
+            <a class="button facebook"
+               href="https://www.facebook.com/share/1AF9kc7iMK/"
+               target="_blank"
+               rel="noopener noreferrer">
+                Visit Us on Facebook
+            </a>
 
-            <p class="description">
-                Give us a call or visit our Facebook page
-                for current vehicle inventory, updates,
-                and more information about our services.
-            </p>
+            <a class="button payment"
+               href="https://pay.carpay.com/"
+               target="_blank"
+               rel="noopener noreferrer">
+                Make a Payment / Customer Portal
+            </a>
 
-            <div class="contact-buttons">
-
-                <a href="tel:+15416799996"
-                   class="button call-button">
-
-                    <svg viewBox="0 0 24 24"
-                         aria-hidden="true">
-                        <path d="M6.62 10.79a15.05 15.05 0 006.59 6.59l2.2-2.2a1 1 0 011.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 011 1V20a1 1 0 01-1 1C10.61 21 3 13.39 3 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.25.2 2.46.57 3.59a1 1 0 01-.25 1.01z"/>
-                    </svg>
-
-                    Call Us: 541-679-9996
-                </a>
-
-                <a href="https://www.facebook.com/share/1AF9kc7iMK/"
-                   class="button facebook-button"
-                   target="_blank"
-                   rel="noopener noreferrer">
-
-                    <svg viewBox="0 0 24 24"
-                         aria-hidden="true">
-                        <path d="M24 12.07C24 5.4 18.63 0 12 0S0 5.4 0 12.07C0 18.1 4.39 23.1 10.13 24v-8.44H7.08v-3.49h3.05V9.41c0-3.03 1.79-4.7 4.53-4.7 1.31 0 2.68.24 2.68.24v2.96h-1.51c-1.49 0-1.95.93-1.95 1.89v2.27h3.32l-.53 3.49h-2.79V24C19.61 23.1 24 18.1 24 12.07z"/>
-                    </svg>
-
-                    Find Us on Facebook
-                </a>
-
-            </div>
-
-            <div class="loading-bar" aria-hidden="true"></div>
-
-            <div class="location">
-                Roseburg, Oregon
-            </div>
-
-            <div class="established">
-                Proudly serving our community since 2003.
-            </div>
-
-            <p class="description" style="margin-top:25px;">
-                Thank you for your continued support!
-            </p>
+            <span class="payment-note">
+                Secure online vehicle payments through Carpay.
+            </span>
 
         </div>
+
+        <footer>
+            &copy; 2026 Dales Auto Sales, LLC<br>
+            Roseburg, Oregon 97471<br>
+            DealsAtDales.com
+        </footer>
+
     </main>
-
-    <footer>
-        DealsAtDales.com
-        <br>
-        &copy; 2026 Dales Auto Sales, LLC.
-        All Rights Reserved.
-    </footer>
-
 </body>
 </html>

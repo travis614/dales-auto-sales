@@ -16,7 +16,7 @@ async function api(path,method='GET',body){
    const {data:role,error}=await sb.rpc('dales_staff_role');
    if(error)dbError(error,401); if(!['manager','technician'].includes(role))dbError({message:'Not authorized for Dales staff records.'},401);
    const {data,error:err}=await sb.auth.getUser();if(err||!data?.user)dbError(err,401);
-   return {id:data.user.id,email:data.user.email,name:data.user.user_metadata?.full_name||data.user.email,role};
+   return {id:data.user.id,email:data.user.email,name:data.user.user_metadata?.full_name||data.user.email,profile:{full_name:data.user.user_metadata?.full_name||'',phone:data.user.user_metadata?.phone||'',job_title:data.user.user_metadata?.job_title||''},role};
  }
  if(path==='/api/records'&&method==='GET'){
    let rows=[],from=0;for(;;){const {data,error}=await sb.from('dales_inspections').select('payload,revision').eq('deleted',false).order('updated_at',{ascending:false}).order('id').range(from,from+499);if(error)dbError(error);rows.push(...data);if(data.length<500)break;from+=500;}
@@ -35,11 +35,11 @@ async function api(path,method='GET',body){
  const e=Error('This inspection changed or was removed on another device.');e.status=409;e.data={revision:old?.revision||0,deleted:!!old?.deleted};throw e;
 }
 async function establishSession(session,event){
- if(!session){authEpoch++;authSession=null;identity=null;loaded=false;records=[];pending={};revisions={};current=null;view=initialView;authMode='login';render();return}
+ if(!session){authEpoch++;authSession=null;identity=null;staffRows=null;staffMessage='';profileMessage='';loaded=false;records=[];pending={};revisions={};current=null;view=initialView;authMode='login';render();return}
  if(authSession?.user?.id===session.user.id&&authMode==='app'&&event!=='PASSWORD_RECOVERY'){authSession=session;return}
  const epoch=++authEpoch;authSession=session;authMode=(event==='PASSWORD_RECOVERY'||onboarding)?'password':'loading';render();
  if(authMode==='password')return;
- try{const who=await api('/api/me');if(epoch!==authEpoch)return;identity=who;pendingKey='dales-checkin-pending-v2-'+who.id;loadPending();authMode='app';authError='';render();await refreshCloud()}
+ try{const who=await api('/api/me');if(epoch!==authEpoch)return;identity=who;pendingKey='dales-checkin-pending-v2-'+who.id;loadPending();authMode='app';authError='';render();if(view==='management')await loadStaff();else await refreshCloud()}
  catch(e){if(epoch!==authEpoch)return;identity=null;authMode='denied';authError=e.message;render()}
 }
 async function startAuth(){

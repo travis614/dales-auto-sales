@@ -14,3 +14,9 @@ The website frontend is in `staff/`, with Supabase Auth and PostgreSQL shared st
 
 ## Security checks
 Sign-in alone is not authorization: a confirmed, non-anonymous Supabase identity must match an enabled staff entry. Manager-only final approval and deletion are checked by PostgreSQL triggers. Revision checks protect against concurrent updates. Anon has no table access. Do not expose the private schema through the Data API.
+
+## Staff management and profile
+- Apply dales_staff_management.sql after dales_checkin.sql and deploy supabase/functions/dales-staff-admin as the dales-staff-admin Edge Function (verify_jwt disabled at gateway; the function verifies each supplied access token with Auth before checking the manager role in PostgreSQL).
+- Managers use /staff/management/ to create accounts with initial passwords, invite by email, authorize existing verified identities, change roles, deactivate or restore access. Deactivation preserves user identity and inspection history. Self-demotion and self-deactivation are blocked. Management changes are audited in the private schema.
+- Invitations require working Supabase email delivery and authorized redirect URLs. Initial passwords are transmitted over HTTPS to Auth and are not stored by the application. Share them securely and ask the employee to change them.
+- Employees use /staff/profile/ to update their name, phone, job title, and password. Authorization roles and login email are not editable there.

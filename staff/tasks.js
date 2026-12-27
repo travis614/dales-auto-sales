@@ -1,6 +1,6 @@
 /* Private inspection assignments. Writes go through permission-checked RPCs. */
 let taskRows=[],taskStaff=[],taskLoaded=false,taskLoading=false,taskBusy=false,taskError='',taskNotice='',taskFilter='all',taskRequest=0,taskDrafts={},taskReassign={};
-const taskReset=()=>{taskRequest++;taskRows=[];taskStaff=[];taskLoaded=false;taskLoading=false;taskBusy=false;taskError='';taskNotice='';taskFilter='all';taskDrafts={};taskReassign={}};
+const taskReset=()=>{taskRequest++;taskRows=[];taskStaff=[];taskLoaded=false;taskLoading=false;taskBusy=false;taskError='';taskNotice='';taskFilter='all';taskDrafts={};taskReassign={};taskNotificationReset();taskDeepLinkTarget='';if(new URLSearchParams(location.search).get('mine')==='1')taskFilter='mine'};
 const taskManager=()=>identity?.role==='manager';
 const taskNames={assigned:'Assigned',in_progress:'In progress',completed:'Completed',cancelled:'Cancelled'};
 const taskDisabled=()=>taskBusy?' disabled':'';
@@ -18,7 +18,7 @@ function taskRow(t,scope){
  const r=taskVehicle(t.inspection_id),active=['assigned','in_progress'].includes(t.status),canAct=taskManager()||t.assigned_to===identity?.id;
  const button=(s,label)=>'<button data-task="status" data-task-id="'+esc(t.id)+'" data-status="'+s+'"'+taskDisabled()+'>'+label+'</button>';
  const name=taskStaff.find(u=>u.id===t.assigned_to)?.name||t.assigned_label;
- return '<div class="task-row"><div class="task-info"><h3>'+esc(t.title)+' <span class="pill '+(t.status==='completed'?'ok':active?'warn':'')+'">'+taskNames[t.status]+'</span></h3>'+(scope==='home'&&r?'<p>'+esc(title(r)+' · Stock '+(r.v.stock||'—'))+'</p>':'')+'<small>Assigned to '+esc(name)+(taskManager()&&!taskStaff.some(u=>u.id===t.assigned_to)?' (account unavailable)':'')+'</small></div><div class="task-actions">'+(scope==='home'&&r?'<button class="primary" data-act="open" data-id="'+esc(r.id)+'">Open inspection</button>':'')+(canAct&&t.status==='assigned'?button('in_progress','Start'):'')+(canAct&&active?button('completed','Complete task'):'')+(taskManager()&&t.status==='completed'?button('assigned','Reopen'):'')+(taskManager()&&active?button('cancelled','Cancel assignment'):'')+'</div>'+(taskManager()&&active?'<div class="task-reassign"><label>Reassign to <select data-task-reassign="'+esc(t.id)+'"'+taskDisabled()+'>'+taskOptions(taskReassign[t.id]||'')+'</select></label><button data-task="reassign" data-task-id="'+esc(t.id)+'"'+taskDisabled()+'>Reassign</button></div>':'')+'</div>'
+ return '<div id="task-row-'+esc(t.id)+'" class="task-row'+(taskDeepLinkTarget===t.id?' task-target':'')+'" tabindex="-1"><div class="task-info"><h3>'+esc(t.title)+' <span class="pill '+(t.status==='completed'?'ok':active?'warn':'')+'">'+taskNames[t.status]+'</span></h3>'+(scope==='home'&&r?'<p>'+esc(title(r)+' · Stock '+(r.v.stock||'—'))+'</p>':'')+'<small>Assigned to '+esc(name)+(taskManager()&&!taskStaff.some(u=>u.id===t.assigned_to)?' (account unavailable)':'')+'</small></div><div class="task-actions">'+(scope==='home'&&r?'<button class="primary" data-act="open" data-id="'+esc(r.id)+'">Open inspection</button>':'')+(canAct&&t.status==='assigned'?button('in_progress','Start'):'')+(canAct&&active?button('completed','Complete task'):'')+(taskManager()&&t.status==='completed'?button('assigned','Reopen'):'')+(taskManager()&&active?button('cancelled','Cancel assignment'):'')+'</div>'+(taskManager()&&active?'<div class="task-reassign"><label>Reassign to <select data-task-reassign="'+esc(t.id)+'"'+taskDisabled()+'>'+taskOptions(taskReassign[t.id]||'')+'</select></label><button data-task="reassign" data-task-id="'+esc(t.id)+'"'+taskDisabled()+'>Reassign</button></div>':'')+'</div>'
 }
 function taskPanel(scope){
  let isHome=scope==='home';
@@ -40,13 +40,13 @@ async function loadTasks(force=false){
   let rows=[],from=0;
   for(;;){const {data,error}=await sb.from('dales_inspection_tasks').select('*').neq('status','cancelled').order('updated_at',{ascending:false}).order('id').range(from,from+499);if(error)throw error;rows.push(...data);if(data.length<500)break;from+=500}
   let staff=[];if(taskManager()){const {data,error}=await sb.rpc('dales_assignment_staff');if(error)throw error;staff=data||[]}
-  if(epoch!==authEpoch||request!==taskRequest)return;taskRows=rows;taskStaff=staff;taskLoaded=true;taskError='';
+  if(epoch!==authEpoch||request!==taskRequest)return;taskRows=rows;taskStaff=staff;taskLoaded=true;taskError='';taskOpenFromLink();
  }catch(e){if(epoch!==authEpoch||request!==taskRequest)return;taskError=e.message||'Unable to load assignments.'}
  finally{if(epoch===authEpoch&&request===taskRequest){taskLoading=false;taskMount()}}
 }
 async function taskWrite(rpc,args,success,after){
  if(taskBusy||!identity)return;let epoch=authEpoch;taskBusy=true;taskNotice='';taskError='';taskMount();
- try{const {error}=await sb.rpc(rpc,args);if(error)throw error;if(epoch!==authEpoch)return;after?.();taskNotice=success;await loadTasks(true)}
+ try{const {error}=await sb.rpc(rpc,args);if(error)throw error;if(epoch!==authEpoch)return;after?.();taskNotice=success;await Promise.all([loadTasks(true),taskNotificationLoad(true)])}
  catch(e){if(epoch!==authEpoch)return;taskError=e.message||'Assignment could not be saved.'}
  finally{if(epoch===authEpoch){taskBusy=false;taskMount()}}
 }
@@ -68,3 +68,44 @@ app.addEventListener('click',e=>{
 });
 
 function taskSavedUI(){const p=document.querySelector('#taskPanel');if(p&&view==='edit'&&taskLoaded&&taskManager()&&current&&revisions[current.id]>0&&!p.querySelector('[data-task-form]')&&taskStaff.length)taskMount()}
+
+/* Sign-in and ongoing in-app reminders, only for the authenticated assignee. */
+let taskNotificationRows=[],taskNotificationCount=0,taskNotificationError=false,taskNotificationBusy=false,taskNotificationRequest=0,taskDeepLinkTarget='';
+function taskNotificationReset(){taskNotificationRequest++;taskNotificationRows=[];taskNotificationCount=0;taskNotificationError=false;taskNotificationBusy=false}
+function taskNotificationMarkup(){
+ if(taskNotificationError)return '<div class="task-notification-error" role="status">Could not check your assigned work. <button data-task-notification-retry>Retry</button></div>';
+ if(!taskNotificationCount)return '';
+ let n=taskNotificationCount;
+ return '<div class="task-notification-head"><div><h2><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg> You have '+n+' open assignment'+(n===1?'':'s')+'</h2><p>Your assigned inspections and tasks are ready to review.</p></div><a class="task-notification-all" href="/staff/checkin/?mine=1#taskPanel">View my assignments</a></div><div class="task-notification-list">'+taskNotificationRows.map(t=>'<div class="task-notification-item"><div><strong>'+esc(t.title)+'</strong>'+(t.vehicle?'<span>'+esc(t.vehicle)+'</span>':'')+'<small>'+esc(taskNames[t.status])+'</small></div><a href="/staff/checkin/?task='+encodeURIComponent(t.id)+'">View assignment <span aria-hidden="true">→</span></a></div>').join('')+'</div>'+(n>taskNotificationRows.length?'<p class="task-notification-more">+'+(n-taskNotificationRows.length)+' more open assignments</p>':'');
+}
+function taskNotificationSection(){
+ const html=taskNotificationMarkup();return '<section id="taskNotifications" class="task-notifications" aria-label="Your task notifications" aria-live="polite" '+(!html?'hidden':'')+'>'+html+'</section>';
+}
+function taskNotificationMount(){let el=document.querySelector('#taskNotifications');if(!el)return;let html=taskNotificationMarkup();if(el.innerHTML!==html&&!el.contains(document.activeElement))el.innerHTML=html;el.hidden=!html}
+async function taskNotificationLoad(force=false){
+ if(!identity||!sb||authMode!=='app'||(taskNotificationBusy&&!force))return;
+ const epoch=authEpoch,user=identity.id,request=++taskNotificationRequest;taskNotificationBusy=true;
+ try{
+  const {data,count,error}=await sb.from('dales_inspection_tasks').select('id,inspection_id,title,status,updated_at',{count:'exact'}).eq('assigned_to',user).in('status',['assigned','in_progress']).order('status').order('updated_at',{ascending:false}).order('id').limit(5);
+  if(error)throw error;let rows=data||[];
+  if(rows.length){const ids=[...new Set(rows.map(t=>t.inspection_id))];const {data:vehicles,error:vehicleError}=await sb.from('dales_inspections').select('id,payload').in('id',ids).eq('deleted',false);if(!vehicleError){let map=new Map((vehicles||[]).map(r=>[r.id,r.payload]));rows=rows.map(t=>{let r=map.get(t.inspection_id);return {...t,vehicle:r?[r.v?.year,r.v?.make,r.v?.model].filter(Boolean).join(' ')+(r.v?.stock?' · Stock '+r.v.stock:''):''}})}}
+  if(epoch!==authEpoch||identity?.id!==user||request!==taskNotificationRequest)return;
+  taskNotificationRows=rows;taskNotificationCount=count??rows.length;taskNotificationError=false;
+ }catch(e){if(epoch!==authEpoch||request!==taskNotificationRequest)return;taskNotificationError=true;taskNotificationRows=[];taskNotificationCount=0}
+ finally{if(epoch===authEpoch&&request===taskNotificationRequest){taskNotificationBusy=false;taskNotificationMount()}}
+}
+function taskOpenFromLink(){
+ if(view!=='home'||!loaded||!identity)return;
+ const url=new URL(location.href),id=url.searchParams.get('task');
+ if(!id)return;
+ const t=taskRows.find(t=>t.id===id&&t.assigned_to===identity.id&&['assigned','in_progress','completed'].includes(t.status));
+ const r=t&&records.find(r=>r.id===t.inspection_id);
+ url.searchParams.delete('task');history.replaceState(null,'',url.pathname+url.search+url.hash);
+ if(!r){taskNotice='This assignment is no longer available to you. Review your current assignments below.';taskFilter='mine';return}
+ taskDeepLinkTarget=t.id;current=r;view='edit';message='';render();
+ requestAnimationFrame(()=>{let row=document.getElementById('task-row-'+t.id);if(row){if(row.closest('details'))row.closest('details').open=true;row.scrollIntoView({block:'center'});row.focus({preventScroll:true})}})
+}
+app.addEventListener('click',e=>{if(e.target.closest('[data-task-notification-retry]')){document.activeElement?.blur();taskNotificationLoad(true)}});
+window.addEventListener('focus',()=>taskNotificationLoad());
+window.addEventListener('online',()=>taskNotificationLoad());
+setInterval(()=>{if(!document.hidden)taskNotificationLoad()},30000);

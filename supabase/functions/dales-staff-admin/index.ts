@@ -4,6 +4,7 @@ const origins = new Set(["https://dealsatdales.com","https://www.dealsatdales.co
 const url = Deno.env.get("SUPABASE_URL");
 const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const admin = url && key ? createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}}) : null;
+const staffRedirect = "https://dealsatdales.com/staff/";
 const roles = new Set(["manager","technician"]);
 const errorText = (e: unknown) => e && typeof e === "object" && "message" in e ? String(e.message).slice(0,250) : "Operation failed";
 
@@ -32,6 +33,31 @@ Deno.serve(async (req) => {
    const email=typeof b.email==="string"?b.email.trim().toLowerCase():"";
    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)return reply({error:"Enter a valid email address"},400);
    if(email===userData.user.email?.toLowerCase())return reply({error:"You cannot change or remove your own access"},400);
+   if(b.action==="delete"){
+      if(b.confirm_email!==email)return reply({error:"Type the exact employee email to confirm permanent deletion."},400);
+      const prepared=await manage("prepare_delete",email);
+      if(prepared.error)return reply({error:errorText(prepared.error)},400);
+      const id=prepared.data?.user_id;
+      if(id){
+         const deleted=await admin.auth.admin.deleteUser(id,false);
+         if(deleted.error)return reply({error:"Access is suspended; login deletion failed. Retry Delete account. "+errorText(deleted.error)},400);
+      }
+      const done=await manage("finish_delete",email);
+      if(done.error)return reply({error:"Access is suspended; deletion cleanup failed. Retry Delete account. "+errorText(done.error)},400);
+      return reply({ok:true});
+   }
+   if(b.action==="resend"){
+      const prepared=await manage("prepare_resend",email);
+      if(prepared.error)return reply({error:errorText(prepared.error)},400);
+      if(prepared.data?.confirmed){
+         const r=await admin.auth.resetPasswordForEmail(email,{redirectTo:staffRedirect});
+         if(r.error)return reply({error:errorText(r.error)},400);
+         return reply({ok:true,email_type:"password_reset",enabled:prepared.data.enabled});
+      }
+      const r=await admin.auth.admin.inviteUserByEmail(email,{redirectTo:staffRedirect});
+      if(r.error)return reply({error:errorText(r.error)},400);
+      return reply({ok:true,email_type:"invite",enabled:prepared.data.enabled});
+   }
    if(b.action==="set"){
       if(b.role!=null&&!roles.has(b.role)||b.enabled!=null&&typeof b.enabled!=="boolean")return reply({error:"Invalid access settings"},400);
       const r=await manage("set",email,b.role,b.enabled);return r.error?reply({error:errorText(r.error)},400):reply({ok:true});
@@ -45,7 +71,7 @@ Deno.serve(async (req) => {
       const r=await admin.auth.admin.createUser({email,password:b.password,email_confirm:true,user_metadata:{full_name:name}});
       if(r.error)return reply({error:errorText(r.error)},400);
    }else if(b.action==="invite"){
-      const r=await admin.auth.admin.inviteUserByEmail(email,{redirectTo:"https://dealsatdales.com/staff/",data:{full_name:name}});
+      const r=await admin.auth.admin.inviteUserByEmail(email,{redirectTo:staffRedirect,data:{full_name:name}});
       if(r.error)return reply({error:errorText(r.error)},400);
    }
    const r=await manage("add",email,b.role);

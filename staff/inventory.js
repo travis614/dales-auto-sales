@@ -1,0 +1,104 @@
+/* Private inventory editor — public listing is a separately published snapshot. */
+let invRecords=[],invDrafts=[],invDeals=[],invEditing=null,invDirty=false,invLoading=false,invBusy=false,invMessage='',invError=false,invPhotos={},invLoaded=false;
+const saleBucket='dales-sale-photos';
+function inventoryReset(){invRecords=[];invDrafts=[];invDeals=[];invEditing=null;invDirty=false;invLoading=false;invBusy=false;invMessage='';invError=false;invPhotos={};invLoaded=false}
+function invSource(id){return invRecords.find(r=>r.id===id)}
+function invReady(r){return !!r&&r.status==='Completed'&&r.final?.decision==='Approved for retail sale'}
+function vehicleFromInspection(r){return Object.fromEntries(listingKeys.map(k=>[k,String(r.v?.[k]??'')]))}
+function invDraftFor(id){return invDrafts.find(d=>d.inspection_id===id)}
+const invStatus=d=>d?.status==='published'?'Published':d?.status==='sold'?'Sold / deal queued':d?.status==='hidden'?'Hidden':d?'Draft':'Not started';
+function invNotice(){return invMessage?'<div class="info '+(invError?'alert':'')+'" role="status">'+esc(invMessage)+'</div>':''}
+function invSpec(label,key,value,type='text'){return '<div class="field"><label>'+esc(label)+'</label><input type="'+type+'" data-inv-field="vehicle.'+key+'" value="'+esc(value??'')+'" '+(type==='number'?'min="0" step="1"':'')+'></div>'}
+function invText(label,key,value,rows){return '<div class="field wide"><label>'+esc(label)+'</label>'+(rows?'<textarea data-inv-field="'+key+'" rows="'+rows+'">'+esc(value||'')+'</textarea>':'<input data-inv-field="'+key+'" value="'+esc(value||'')+'">')+'</div>'}
+function inventoryPage(){
+ if(invEditing)return inventoryEditor();
+ const available=invRecords.filter(r=>!invDraftFor(r.id)||invDraftFor(r.id).status!=='sold');
+ const sold=invDrafts.filter(d=>d.status==='sold');
+ return header()+'<main class="dash inventory-admin"><div class="heading"><div><h1>Inventory & ads</h1><p class="muted">Prepare and publish vehicles from check-in. Inspection notes and intake photos stay private.</p></div><div class="inline"><a class="navlink" href="/inventory/" target="_blank" rel="noopener">Customer inventory</a><button data-inv="refresh" '+(invLoading?'disabled':'')+'>Refresh</button></div></div>'+invNotice()+
+ '<div class="stats"><div class="stat"><small>In inventory</small><strong>'+available.length+'</strong></div><div class="stat"><small>Published</small><strong>'+invDrafts.filter(d=>d.status==='published').length+'</strong></div><div class="stat"><small>Sold / deal handoff</small><strong>'+sold.length+'</strong></div></div>'+
+ '<section class="card"><h2>Vehicles from check-in</h2>'+(invLoading?'<p class="muted">Loading central inventory…</p>':!available.length?'<p class="muted">No available vehicles. Start a vehicle check-in to prepare its ad.</p>':available.map(r=>{const d=invDraftFor(r.id);return '<div class="inventory-row"><div><h3>'+esc(listingTitle(d?.vehicle||r.v))+'</h3><p class="muted">Stock '+esc(r.v.stock||'—')+' · '+esc(listingMileage(r.v.mileage))+'</p><div class="inline"><span class="pill '+(invReady(r)?'ok':'warn')+'">'+(invReady(r)?'Retail approved':'Reconditioning / awaiting approval')+'</span><span class="pill">'+invStatus(d)+'</span></div></div><div class="inline"><button class="primary" data-inv="open" data-source="'+esc(r.id)+'">'+(d?'Edit ad':'Prepare ad')+'</button>'+(d?.status==='published'?'<a class="navlink" href="'+esc(listingUrl(d.id))+'" target="_blank" rel="noopener">Live listing</a>':'')+'</div></div>'}).join(''))+'</section>'+
+ '<section class="card"><h2>Sold vehicles & deal handoff</h2>'+(sold.length?sold.map(d=>'<div class="inventory-row"><div><h3>'+esc(listingTitle(d.vehicle))+'</h3><p class="muted">Stock '+esc(d.vehicle.stock||'—')+' · Advertised '+esc(listingPrice(d.price))+'</p><span class="pill ok">Deal intake queued</span></div><button data-inv="open-sold" data-id="'+d.id+'">View record</button></div>').join(''):'<p class="muted">Sold vehicles leave the public catalog and wait here for deal management.</p>')+'</section></main>';
+}
+function inventoryEditor(){
+ const d=invEditing,v=d.vehicle,r=invSource(d.inspection_id),ready=invReady(r),sold=d.status==='sold',manager=identity?.role==='manager';
+ const photoCards=d.photos.map((name,i)=>'<div class="sale-photo-card">'+(invPhotos[name]?'<img src="'+esc(invPhotos[name])+'" alt="Sale photo '+(i+1)+'">':'<div class="sale-photo-placeholder">Sale photo '+(i+1)+'</div>')+'<div class="inline">'+(i===0?'<span class="pill ok">Cover</span>':'')+(!sold?'<button data-inv="cover" data-index="'+i+'" '+(i===0||invBusy?'disabled':'')+'>Set cover</button><button data-inv="photo-remove" data-index="'+i+'" '+(invBusy?'disabled':'')+'>Remove</button>':'')+'</div></div>').join('');
+ return header()+'<main class="dash inventory-admin"><div class="heading"><div><button data-inv="back" class="ghost">← Inventory</button><h1>'+esc(listingTitle(v))+'</h1><p class="muted">Stock '+esc(v.stock||'—')+' · '+invStatus(d)+(invDirty?' · Unsaved changes':'')+'</p></div><div class="inline"><span class="pill '+(ready?'ok':'warn')+'">'+(ready?'Retail approved':'Not cleared for retail')+'</span>'+(d.status==='published'?'<a class="navlink" href="'+esc(listingUrl(d.id))+'" target="_blank" rel="noopener">Open live page</a>':'')+'</div></div>'+invNotice()+
+ '<section class="card"><div class="inline between"><h2>Vehicle information</h2>'+(!sold&&r?'<button data-inv="sync-source" '+(invBusy?'disabled':'')+'>Refresh from check-in</button>':'')+'</div><div class="grid three">'+[['Year','year'],['Make','make'],['Model','model'],['Trim','trim'],['Stock #','stock'],['VIN','vin'],['Mileage','mileage'],['Engine','engine'],['Drivetrain','drive'],['Transmission','trans'],['Powertrain','power'],['Exterior color','color']].map(([l,k])=>invSpec(l,k,v[k],k==='mileage'||k==='year'?'number':'text')).join('')+'<div class="field"><label>Advertised asking price ($)</label><input data-inv-field="price" type="number" min="1" step=".01" value="'+esc(d.price??'')+'"></div></div></section>'+
+ '<section class="card"><h2>Advertisement</h2><p class="muted">Use your usual Facebook-style headline, confirmed features and description. Do not make claims that have not been verified.</p><div class="grid">'+invText('Headline (optional)','headline',d.headline)+invText('Features — one per line','features',d.features,4)+invText('Description','description',d.description,5)+invText('Guarantee / warranty disclosure (only if actually offered)','guarantee',d.guarantee)+'</div></section>'+
+ '<section class="card"><div class="inline between"><h2>New sale photos</h2><span class="pill">'+d.photos.length+' / 40</span></div><p class="muted">Upload newly taken sales photos, not the private inspection images. First photo is the cover. Web photos are resized for faster customer browsing.</p>'+(!sold?'<div class="inline"><button class="primary" data-inv="photos" '+(!d.id||invBusy?'disabled':'')+'>Upload sale photos</button><button data-inv="camera" '+(!d.id||invBusy?'disabled':'')+'>Take photo</button>'+(!d.id?'<span class="muted">Save draft first.</span>':'')+'</div><input id="inventoryPhotoFiles" type="file" hidden multiple accept="image/*"><input id="inventoryCamera" type="file" hidden accept="image/*" capture="environment">':'')+(photoCards?'<div class="sale-photo-grid">'+photoCards+'</div>':'<p class="muted">No sale photos yet.</p>')+'</section>'+
+ '<section class="card"><div class="inline between"><h2>Facebook ad preview</h2><button data-inv="copy">Copy ad text</button></div><pre class="ad-preview" id="invAdPreview">'+esc(listingAdText(d,d.status==='published'?listingUrl(d.id):''))+'</pre></section>'+
+ '<section class="card"><h2>Listing status</h2>'+(sold?'<p class="muted">Sold. The vehicle is off the public website and was transferred to pending deal intake. The advertised price is not the final sale price.</p>':'<p class="muted">Save changes privately, then a manager can publish once the inspection is complete and retail-approved. Published pages remain unchanged until republished.</p><div class="inline"><button class="primary" data-inv="save" '+(invBusy?'disabled':'')+'>Save draft</button>'+(manager?'<button class="primary" data-inv="publish" '+(!ready||invBusy?'disabled':'')+'>'+(d.status==='published'?'Publish changes':'Publish to website')+'</button>'+(d.status==='published'?'<button data-inv="hide" '+(invBusy?'disabled':'')+'>Unpublish</button>':'')+'<button class="danger" data-inv="sold" '+(!d.id||invBusy?'disabled':'')+'>Mark sold & queue deal</button>':'')+'</div>')+'</section></main>';
+}
+async function loadInventory(){
+ if(invLoading||!identity)return;invLoading=true;render();
+ try{
+  const result=await api('/api/records');invRecords=result.records.map(x=>x.record);
+  const {data,error}=await sb.from('dales_inventory_drafts').select('*').order('updated_at',{ascending:false});if(error)throw error;invDrafts=data||[];
+  if(identity.role==='manager'){const q=await sb.from('dales_deal_intake').select('*').order('created_at',{ascending:false});if(q.error)throw q.error;invDeals=q.data||[]}
+  invLoaded=true;
+ }catch(e){invError=true;invMessage=e.message||'Unable to load inventory'}finally{invLoading=false;render()}
+}
+async function loadSaleImages(){
+ const d=invEditing;invPhotos={};if(!d?.id||!d.photos.length)return;
+ const {data,error}=await sb.storage.from(saleBucket).createSignedUrls(d.photos.map(n=>d.id+'/'+n),600);
+ if(error)throw error;if(invEditing?.id!==d.id)return;
+ for(const x of data||[])if(x.signedUrl&&x.path)invPhotos[x.path.split('/').pop()]=x.signedUrl;
+}
+function setInvRow(d){invEditing=structuredClone(d);const idx=invDrafts.findIndex(x=>x.id===d.id);if(idx<0)invDrafts.unshift(d);else invDrafts[idx]=d;invDirty=false}
+async function persistInventory(){
+ const d=invEditing;if(!d||d.status==='sold')throw Error('This sold listing is read-only.');
+ const payload={vehicle:d.vehicle,price:d.price===''||d.price==null?null:Number(d.price),headline:d.headline||'',description:d.description||'',features:d.features||'',guarantee:d.guarantee||'',photos:d.photos};
+ if(payload.price!==null&&(!Number.isFinite(payload.price)||payload.price<=0))throw Error('Enter a valid positive asking price.');
+ const res=d.id?await sb.from('dales_inventory_drafts').update(payload).eq('id',d.id).eq('revision',d.revision).select().maybeSingle():await sb.from('dales_inventory_drafts').insert({...payload,inspection_id:d.inspection_id}).select().single();
+ if(res.error)throw res.error;if(!res.data)throw Error('Another employee changed this ad. Return to inventory and reload before saving.');
+ setInvRow(res.data);return res.data;
+}
+async function invRun(fn){
+ if(invBusy||!identity)return;invBusy=true;invError=false;invMessage='';render();
+ try{await fn()}catch(e){invMessage=e.message||'Inventory operation failed';invError=true}finally{invBusy=false;render()}
+}
+async function saleJpeg(file){
+ if(!file.type.startsWith('image/')&&!/\.(jpe?g|png|webp|heic|heif)$/i.test(file.name))throw Error('Select an image file.');
+ if(file.size>30*1048576)throw Error('Original exceeds 30 MB.');
+ let img;try{img=await createImageBitmap(file)}catch{const url=URL.createObjectURL(file);try{img=await new Promise((resolve,reject)=>{const i=new Image();i.onload=()=>resolve(i);i.onerror=()=>reject(Error('Image format cannot be decoded on this device. Use JPG or PNG.'));i.src=url})}finally{URL.revokeObjectURL(url)}}
+ const scale=Math.min(1,1800/Math.max(img.width,img.height)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);img.close?.();
+ return await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('Could not prepare photo.')),'image/jpeg',.86));
+}
+async function uploadSaleFiles(files){
+ if(!invEditing?.id||invEditing.status==='sold'||!files.length)return;
+ await invRun(async()=>{const failures=[];let count=0;for(const f of files){
+  if(invEditing.photos.length>=40){failures.push('40-photo limit reached');break}
+  try{const blob=await saleJpeg(f);const name=crypto.randomUUID()+'.jpg';const {error}=await sb.storage.from(saleBucket).upload(invEditing.id+'/'+name,blob,{contentType:'image/jpeg',upsert:false});if(error)throw error;invEditing.photos.push(name);invDirty=true;count++;invMessage='Uploaded '+count+' photo(s)…';render()}catch(e){failures.push(f.name+': '+e.message)}
+ }if(invDirty)await persistInventory();await loadSaleImages();invMessage=count+' sale photo(s) saved.'+(failures.length?' '+failures.join('; '):'');invError=failures.length>0;});
+}
+function invUpdatePreview(){const el=$('#invAdPreview');if(el&&invEditing)el.textContent=listingAdText(invEditing,invEditing.status==='published'?listingUrl(invEditing.id):'')}
+app.addEventListener('input',e=>{const el=e.target,k=el.dataset.invField;if(!k||!invEditing||invEditing.status==='sold'||invBusy)return;if(k.startsWith('vehicle.'))invEditing.vehicle[k.slice(8)]=el.value;else invEditing[k]=el.value;invDirty=true;invUpdatePreview()});
+app.addEventListener('change',e=>{if(['inventoryPhotoFiles','inventoryCamera'].includes(e.target.id)){const files=Array.from(e.target.files||[]);e.target.value='';void uploadSaleFiles(files)}});
+app.addEventListener('click',async e=>{
+ const b=e.target.closest('[data-inv]');if(!b||!identity||view!=='inventory'||invBusy)return;const a=b.dataset.inv;
+ if(a==='refresh'){invMessage='';return loadInventory()}
+ if(a==='open'||a==='open-sold'){const d=a==='open-sold'?invDrafts.find(x=>x.id===b.dataset.id):invDraftFor(b.dataset.source);const r=invSource(b.dataset.source);invEditing=d?structuredClone(d):{inspection_id:r.id,vehicle:vehicleFromInspection(r),price:null,headline:'',description:'',features:'',guarantee:'',photos:[],status:'draft'};invDirty=false;invMessage='';invPhotos={};render();if(d)await invRun(loadSaleImages);return}
+ if(a==='back'){if(invDirty&&!confirm('Discard unsaved ad changes?'))return;invEditing=null;invDirty=false;invPhotos={};invMessage='';render();return}
+ if(!invEditing)return;
+ const d=invEditing;
+ if(a==='copy'){try{await navigator.clipboard.writeText(listingAdText(d,d.status==='published'?listingUrl(d.id):''));invMessage='Facebook ad copied.';invError=false;render()}catch{invMessage='Select and copy the ad text manually.';invError=true;render()}return}
+ if(d.status==='sold')return;
+ if(a==='sync-source'){const r=invSource(d.inspection_id);if(!r)return;if(!confirm('Replace vehicle identification and specifications with the current check-in values? Ad text, price and photos stay unchanged.'))return;const color=d.vehicle.color;d.vehicle=vehicleFromInspection(r);d.vehicle.color=color||d.vehicle.color;invDirty=true;render();return}
+ if(a==='photos'||a==='camera'){if(d.id)$('#'+(a==='photos'?'inventoryPhotoFiles':'inventoryCamera')).click();return}
+ if(a==='cover'){const i=Number(b.dataset.index);if(i>0&&i<d.photos.length){d.photos.unshift(d.photos.splice(i,1)[0]);invDirty=true;render()}return}
+ if(a==='photo-remove'){const i=Number(b.dataset.index);if(i>=0&&i<d.photos.length){d.photos.splice(i,1);invDirty=true;render()}return}
+ if(a==='save')return invRun(async()=>{await persistInventory();await loadSaleImages();invMessage='Draft saved centrally.'});
+ if(['publish','hide','sold'].includes(a)&&identity.role==='manager'){
+  if(a==='publish'&&!confirm('Publish the current ad, asking price and selected sale photos publicly? Verify details and warranty claims first.'))return;
+  if(a==='hide'&&!confirm('Remove this vehicle from customer inventory? The draft will be retained.'))return;
+  if(a==='sold'&&!confirm('Mark this vehicle sold, remove its public listing and queue its vehicle details for deal management? This does not record an actual sale price, payment, or loan.'))return;
+  return invRun(async()=>{if(invDirty||!d.id)await persistInventory();const item=invEditing;const {error}=await sb.rpc('dales_inventory_action',{p_id:item.id,p_action:a,p_revision:item.revision});if(error)throw error;const q=await sb.from('dales_inventory_drafts').select('*').eq('id',item.id).single();if(q.error)throw q.error;setInvRow(q.data);await loadSaleImages();invMessage=a==='publish'?'Vehicle published.':a==='hide'?'Listing removed from public inventory.':'Sold. Deal intake queued.';});
+ }
+});
+
+function dealsPage(){
+ if(identity?.role!=='manager')return header()+'<main class="dash"><section class="card"><h1>Deal management</h1><p>Manager access is required.</p><a class="navlink" href="/staff/">Staff home</a></section></main>';
+ return header()+'<main class="dash inventory-admin"><div class="heading"><div><h1>Deal management</h1><p class="muted">Sold vehicle intake</p></div><div class="inline"><a class="navlink" href="/staff/inventory/">Inventory</a><button data-deals="refresh" '+(invLoading?'disabled':'')+'>Refresh</button></div></div>'+invNotice()+
+ '<div class="stats"><div class="stat"><small>Pending deal intake</small><strong>'+invDeals.length+'</strong></div></div><section class="card"><h2>Pending deals</h2>'+(invLoading?'<p>Loading…</p>':invDeals.length?invDeals.map(d=>'<details class="deal-row"><summary><strong>'+esc(listingTitle(d.vehicle))+'</strong> · Stock '+esc(d.vehicle?.stock||'—')+' <span class="pill warn">Pending intake</span></summary><div class="grid two"><div><small>VIN</small><p>'+esc(d.vehicle?.vin||'—')+'</p></div><div><small>Odometer</small><p>'+esc(listingMileage(d.vehicle?.mileage))+'</p></div><div><small>Advertised price (not final sale price)</small><p>'+esc(listingPrice(d.advertised_price))+'</p></div><div><small>Handoff date</small><p>'+esc(new Date(d.created_at).toLocaleDateString())+'</p></div></div></details>').join(''):'<div class="empty"><h3>No pending deals</h3><p>Mark a vehicle sold in Inventory to transfer it here.</p></div>')+'</section><section class="card"><h2>Account management</h2><p class="muted">This is the deal intake stage. Customer records, final deal terms, BHPH payment schedules, receipts, ledgers and sale documents are not yet implemented. Continue using CarPay for existing accounts and payments.</p></section></main>';
+}
+app.addEventListener('click',e=>{if(view==='deals'&&identity?.role==='manager'&&e.target.closest('[data-deals="refresh"]'))void loadInventory()});

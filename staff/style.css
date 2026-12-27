@@ -44,3 +44,17 @@
 .photo-actions{gap:6px;flex-wrap:wrap}
 .photo-actions button{padding:6px 8px;font-size:.8rem}
 @media(max-width:500px){.photo-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.photo-tile img,.photo-placeholder{height:115px}.photo-toolbar .field{max-width:none}.photo-actions button{flex:1}.photo-filename{font-size:.78rem}}
+
+/* Inventory and deal intake */
+.inventory-admin .grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.inventory-row{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;padding:16px 0;border-top:1px solid var(--line,#333)}
+.inventory-row h3{margin:0 0 4px}.inventory-row p{margin:0 0 8px}
+.sale-photo-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:16px}
+.sale-photo-card{border:1px solid var(--line,#555);border-radius:8px;overflow:hidden;padding:8px}
+.sale-photo-card img,.sale-photo-placeholder{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:5px;background:#252525}
+.sale-photo-placeholder{display:grid;place-items:center;color:#aaa}.sale-photo-card .inline{margin-top:8px;gap:5px}
+.sale-photo-card button{font-size:12px;padding:6px 8px}
+.ad-preview{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.6;padding:16px;border:1px solid var(--line,#555);border-radius:8px;background:rgba(127,127,127,.06)}
+.deal-row{border-top:1px solid var(--line,#555);padding:16px 0}.deal-row summary{cursor:pointer}.deal-row .grid{margin-top:16px}
+@media(max-width:720px){.inventory-admin .grid.three{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:430px){.inventory-admin .grid.three{grid-template-columns:1fr}}

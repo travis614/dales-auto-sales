@@ -29,3 +29,5 @@
  .guide-value{position:absolute;display:flex;align-items:center;box-sizing:border-box;padding:0 2pt;color:#000;background:transparent;line-height:1;white-space:nowrap;overflow:visible;font-family:Arial,sans-serif;font-weight:400;text-transform:none}
  .guide-as-is{position:absolute;left:81.213pt;top:196.062pt;width:22pt;height:22pt;display:flex;align-items:center;justify-content:center;font: bold 19pt Arial,sans-serif;color:#000}
 }
+
+.sync-banner[hidden]{display:none!important}

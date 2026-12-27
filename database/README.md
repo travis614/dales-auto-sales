@@ -39,3 +39,7 @@ Sign-in alone is not authorization: a confirmed, non-anonymous Supabase identity
 
 ## VIN camera scanning and plate capture
 - The check-in screen uses the browser's native BarcodeDetector and rear camera over HTTPS. Frames are processed locally; the technician confirms the VIN before the existing NHTSA decode call. Manual entry remains available on unsupported browsers. Plate and state are optional private inspection metadata; no external plate-to-VIN lookup is configured.
+
+## Stock numbers and acquisition source
+- Apply `dales_stock_number.sql` after check-in and inventory migrations. It reserves sequential numeric stock numbers centrally starting above the highest existing numeric stock number. Reservations are idempotent by inspection ID and not reused even if the user edits the stock number or abandons an intake. Existing stock values are unchanged; manual stock values remain editable. Include the private counter and reservation ledger in database backups and future private-server migrations.
+- Acquisition source is optional private inspection metadata under `v.acquisitionSource` (private party buy, auction, another dealership / lot). Old inspections remain unchanged; the original `v.auction` key now represents seller/auction/lot details.

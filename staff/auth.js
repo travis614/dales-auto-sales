@@ -26,6 +26,7 @@ function dbError(error,status){const e=Error(error?.message||'Shared database re
 const stableJSON=x=>JSON.stringify(x,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
 async function api(path,method='GET',body){
  if(!sb||!authSession)dbError({message:'Sign in to access shared inspections.'},401);
+ if(path==='/api/stock'&&method==='POST'){const {data,error}=await sb.rpc('dales_reserve_stock_number',{p_inspection_id:body.inspection_id});if(error)dbError(error);if(!/^\d+$/.test(String(data)))dbError({message:'No stock number returned'});return String(data)}
  if(path==='/api/me'){
    const {data:role,error}=await sb.rpc('dales_staff_role');
    if(error)dbError(error,401); if(!['manager','technician'].includes(role))dbError({message:'Not authorized for Dales staff records.'},401);

@@ -31,3 +31,16 @@
 }
 
 .sync-banner[hidden]{display:none!important}
+
+/* Pre-inspection photo intake */
+.photo-toolbar{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:14px 0 5px}
+.photo-toolbar .field{flex:1;min-width:140px;max-width:260px}
+.photo-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:12px;margin-top:12px}
+.photo-tile{overflow:hidden;border:1px solid var(--line);border-radius:8px;background:#fff}
+.photo-tile img,.photo-placeholder{display:block;width:100%;height:150px;object-fit:contain;background:#edf1f4}
+.photo-placeholder{display:flex;justify-content:center;align-items:center;color:#53677a;font-size:.85rem;text-align:center;padding:12px}
+.photo-tile-body{padding:10px;display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere}
+.photo-filename{font-size:.85rem}
+.photo-actions{gap:6px;flex-wrap:wrap}
+.photo-actions button{padding:6px 8px;font-size:.8rem}
+@media(max-width:500px){.photo-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.photo-tile img,.photo-placeholder{height:115px}.photo-toolbar .field{max-width:none}.photo-actions button{flex:1}.photo-filename{font-size:.78rem}}

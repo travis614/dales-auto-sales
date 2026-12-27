@@ -35,7 +35,7 @@ async function api(path,method='GET',body){
  const e=Error('This inspection changed or was removed on another device.');e.status=409;e.data={revision:old?.revision||0,deleted:!!old?.deleted};throw e;
 }
 async function establishSession(session,event){
- if(!session){authEpoch++;authSession=null;identity=null;staffRows=null;staffMessage='';profileMessage='';loaded=false;records=[];pending={};revisions={};current=null;view=initialView;authMode='login';render();return}
+ if(!session){if(typeof photoReset==='function')photoReset();authEpoch++;authSession=null;identity=null;staffRows=null;staffMessage='';profileMessage='';loaded=false;records=[];pending={};revisions={};current=null;view=initialView;authMode='login';render();return}
  if(authSession?.user?.id===session.user.id&&authMode==='app'&&event!=='PASSWORD_RECOVERY'){authSession=session;return}
  const epoch=++authEpoch;authSession=session;authMode=(event==='PASSWORD_RECOVERY'||onboarding)?'password':'loading';render();
  if(authMode==='password')return;
@@ -58,7 +58,7 @@ app.addEventListener('submit',async e=>{
 });
 app.addEventListener('click',async e=>{
  const b=e.target.closest('[data-auth]');if(!b||!sb)return;
- if(b.dataset.auth==='logout'){if(identity&&Object.keys(pending).length){await flushPending();if(Object.keys(pending).length){alert('Unsynced work remains. Export or resolve it before signing out.');return}}authError='';await sb.auth.signOut()}
+ if(b.dataset.auth==='logout'){if(typeof photoActiveOps!=='undefined'&&photoActiveOps>0){alert('Photo uploads or removals are still in progress. Wait for them to finish before signing out.');return}if(identity&&Object.keys(pending).length){await flushPending();if(Object.keys(pending).length){alert('Unsynced work remains. Export or resolve it before signing out.');return}}authError='';await sb.auth.signOut()}
  if(b.dataset.auth==='reset'){const email=$('#staffEmail').value.trim();if(!email){authError='Enter your authorized email address first.';render();return}const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:authRedirect});authError=error?'Password reset could not be requested. Try again or contact management.':'If this account is eligible, a password reset link will be sent.';render()}
 });
 render();startAuth();

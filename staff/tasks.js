@@ -1,9 +1,9 @@
 /* Private inspection assignments. Writes go through permission-checked RPCs. */
 let taskRows=[],taskStaff=[],taskLoaded=false,taskLoading=false,taskBusy=false,taskError='',taskNotice='',taskFilter='all',taskRequest=0,taskDrafts={},taskReassign={};
-const taskReset=()=>{taskRequest++;taskRows=[];taskStaff=[];taskLoaded=false;taskLoading=false;taskBusy=false;taskError='';taskNotice='';taskFilter='all';taskDrafts={};taskReassign={};taskNotificationReset();taskDeepLinkTarget='';if(new URLSearchParams(location.search).get('mine')==='1')taskFilter='mine'};
+const taskReset=()=>{taskRequest++;taskRows=[];taskStaff=[];taskLoaded=false;taskLoading=false;taskBusy=false;taskError='';taskNotice='';taskFilter='all';taskDrafts={};taskReassign={};taskNotificationReset();taskDeepLinkTarget='';taskTrackReset();if(new URLSearchParams(location.search).get('mine')==='1')taskFilter='mine'};
 const taskManager=()=>identity?.role==='manager';
 const taskManageSpace=()=>taskManager()&&view==='assign';
-const taskWorkspace=()=>view==='tasks'||taskManageSpace();
+const taskWorkspace=()=>view==='tasks'||taskManageSpace()||(view==='tracking'&&taskManager());
 const taskNames={assigned:'Assigned',in_progress:'In progress',completed:'Completed',cancelled:'Cancelled'};
 const taskDisabled=()=>taskBusy?' disabled':'';
 function taskDraft(scope){return taskDrafts[scope]||=({inspection:scope==='assign'?(new URLSearchParams(location.search).get('inspection')||''):scope,assignee:'',title:''})}
@@ -23,6 +23,7 @@ function taskRow(t,scope){
  return '<div id="task-row-'+esc(t.id)+'" class="task-row'+(taskDeepLinkTarget===t.id?' task-target':'')+'" tabindex="-1"><div class="task-info"><h3>'+esc(t.title)+' <span class="pill '+(t.status==='completed'?'ok':active?'warn':'')+'">'+taskNames[t.status]+'</span></h3>'+(list?'<p>'+esc(r?title(r)+' · Stock '+(r.v.stock||'—'):'Vehicle identification not loaded')+'</p>':'')+'<small>Assigned to '+esc(name)+(management&&!taskStaff.some(u=>u.id===t.assigned_to)?' (account unavailable)':'')+'</small></div><div class="task-actions">'+(list?'<a class="task-open-link" href="/staff/checkin/?task='+encodeURIComponent(t.id)+'">Open inspection →</a>':'')+(canAct&&t.status==='assigned'?button('in_progress','Start'):'')+(canAct&&active?button('completed','Complete task'):'')+(management&&t.status==='completed'?button('assigned','Reopen'):'')+(management&&active?button('cancelled','Cancel assignment'):'')+'</div>'+(management&&active?'<div class="task-reassign"><label>Reassign to <select data-task-reassign="'+esc(t.id)+'"'+taskDisabled()+'>'+taskOptions(taskReassign[t.id]||'')+'</select></label><button data-task="reassign" data-task-id="'+esc(t.id)+'"'+taskDisabled()+'>Reassign</button></div>':'')+'</div>'
 }
 function taskPanel(scope){
+ if(scope==='tracking')return taskTrackingPanel();
  const management=scope==='assign'&&taskManageSpace(),personal=scope==='tasks',list=management||personal;
  let rows=taskRows.filter(t=>t.status!=='cancelled'&&(list?true:t.inspection_id===scope)&&(personal||management&&taskFilter==='mine'?t.assigned_to===identity?.id:true));
  let active=rows.filter(t=>t.status!=='completed'),done=rows.filter(t=>t.status==='completed');
@@ -34,19 +35,20 @@ function taskPanel(scope){
  (done.length?'<details class="task-completed"><summary>Completed assignments ('+done.length+')</summary>'+done.map(t=>taskRow(t,scope)).join('')+'</details>':''))
 }
 function taskWorkspacePage(){
- if(view==='assign'&&!taskManager())return header()+'<main class="dash"><section class="card"><h1>Access not authorized</h1><p class="muted">Staff management permission required.</p><a href="/staff/tasks/">View assigned tasks</a></section></main>';
+ if(view==='tracking')return taskTrackingPage();
+ if(['assign','tracking'].includes(view)&&!taskManager())return header()+'<main class="dash"><section class="card"><h1>Access not authorized</h1><p class="muted">Staff management permission required.</p><a href="/staff/tasks/">View assigned tasks</a></section></main>';
  let management=taskManageSpace();
- return header()+'<main class="dash task-workspace"><div class="heading"><div><h1>'+(management?'Assign tasks':'My assigned tasks')+'</h1><p class="muted">'+(management?'Assign inspections and individual repairs to staff. Manage all current assignments here.':'Review your work and open the related vehicle inspection.')+'</p></div>'+(management?'<a class="task-open-link" href="/staff/tasks/">View my assigned tasks</a>':taskManager()?'<a class="task-open-link" href="/staff/tasks/assign/">Assign tasks</a>':'')+'</div>'+(cloudError?'<div class="info alert" role="alert">'+esc(cloudError)+'</div>':'')+taskSection(management?'assign':'tasks')+'</main>'
+ return header()+'<main class="dash task-workspace"><div class="heading"><div><h1>'+(management?'Assign tasks':'My assigned tasks')+'</h1><p class="muted">'+(management?'Assign inspections and individual repairs to staff. Manage all current assignments here.':'Review your work and open the related vehicle inspection.')+'</p></div>'+(management?'<div class="inline"><a class="task-open-link" href="/staff/tasks/tracking/">Assignment tracking</a><a class="task-open-link" href="/staff/tasks/">View my assigned tasks</a></div>':taskManager()?'<a class="task-open-link" href="/staff/tasks/assign/">Assign tasks</a>':'')+'</div>'+(cloudError?'<div class="info alert" role="alert">'+esc(cloudError)+'</div>':'')+taskSection(management?'assign':'tasks')+'</main>'
 }
 function taskSection(scope){return '<section class="card task-panel" id="taskPanel" data-task-scope="'+esc(scope)+'">'+taskPanel(scope)+'</section>'}
 function taskMount(){let panel=document.querySelector('#taskPanel');if(panel){let focused=panel.contains(document.activeElement);if(!focused||taskBusy)panel.innerHTML=taskPanel(panel.dataset.taskScope)}}
 async function loadTasks(force=false){
- if(!identity||!sb||!['home','tasks','assign'].includes(view)||(view==='home'&&!new URLSearchParams(location.search).has('task'))||(view==='assign'&&!taskManager())||(taskLoading&&!force)||(taskBusy&&!force))return;
+ if(!identity||!sb||!['home','tasks','assign','tracking'].includes(view)||(view==='home'&&!new URLSearchParams(location.search).has('task'))||(['assign','tracking'].includes(view)&&!taskManager())||(taskLoading&&!force)||(taskBusy&&!force))return;
  const epoch=authEpoch,request=++taskRequest;taskLoading=true;
  try{
   let rows=[],from=0;
-  for(;;){let q=sb.from('dales_inspection_tasks').select('*').neq('status','cancelled');if(view==='tasks')q=q.eq('assigned_to',identity.id);const {data,error}=await q.order('updated_at',{ascending:false}).order('id').range(from,from+499);if(error)throw error;rows.push(...data);if(data.length<500)break;from+=500}
-  let staff=[];if(taskManageSpace()){const {data,error}=await sb.rpc('dales_assignment_staff');if(error)throw error;staff=data||[]}
+  for(;;){let q=sb.from('dales_inspection_tasks').select('*');if(view==='home')q=q.eq('id',new URLSearchParams(location.search).get('task'));else if(view!=='tracking')q=q.neq('status','cancelled');if(view==='tasks')q=q.eq('assigned_to',identity.id);const {data,error}=await q.order('updated_at',{ascending:false}).order('id').range(from,from+499);if(error)throw error;rows.push(...data);if(data.length<500)break;from+=500}
+  let staff=[];if(taskManageSpace()||view==='tracking'&&taskManager()){const {data,error}=await sb.rpc('dales_assignment_staff');if(error)throw error;staff=data||[]}
   if(epoch!==authEpoch||request!==taskRequest)return;taskRows=rows;taskStaff=staff;taskLoaded=true;taskError='';taskOpenFromLink();
  }catch(e){if(epoch!==authEpoch||request!==taskRequest)return;taskError=e.message||'Unable to load assignments.'}
  finally{if(epoch===authEpoch&&request===taskRequest){taskLoading=false;taskMount()}}
@@ -105,9 +107,9 @@ function taskOpenFromLink(){
  if(view!=='home'||!loaded||!identity)return;
  const url=new URL(location.href),id=url.searchParams.get('task');
  if(!id)return;
- const t=taskRows.find(t=>t.id===id&&(taskManager()||t.assigned_to===identity.id)&&['assigned','in_progress','completed'].includes(t.status));
+ const t=taskRows.find(t=>t.id===id&&(taskManager()||t.assigned_to===identity.id)&&(taskManager()||['assigned','in_progress','completed'].includes(t.status)));
  const r=t&&records.find(r=>r.id===t.inspection_id);
- url.searchParams.delete('task');history.replaceState(null,'',url.pathname+url.search+url.hash);
+ taskTrackReturn=taskManager()&&url.searchParams.get('from')==='tracking';url.searchParams.delete('task');url.searchParams.delete('from');history.replaceState(null,'',url.pathname+url.search+url.hash);
  if(!r){message='This assignment is no longer available to you. Use View assigned tasks to review current work.';render();return}
  taskDeepLinkTarget=t.id;current=r;view='edit';message='';render();
  window.scrollTo(0,0)
@@ -118,4 +120,33 @@ window.addEventListener('online',()=>taskNotificationLoad());
 setInterval(()=>{if(!document.hidden){taskNotificationLoad();if(taskWorkspace()&&!document.querySelector('#taskPanel')?.contains(document.activeElement))refreshCloud()}},30000);
 
 /* Navigation only: no assignment UI is embedded in the inspection editor. */
-function taskInspectionReturn(){let t=taskRows.find(t=>t.id===taskDeepLinkTarget&&t.inspection_id===current?.id);if(!t)return '';let path=taskManager()&&t.assigned_to!==identity?.id?'/staff/tasks/assign/':'/staff/tasks/';return '<a class="navlink" href="'+path+'">Back to assigned tasks</a>'}
+function taskInspectionReturn(){let t=taskRows.find(t=>t.id===taskDeepLinkTarget&&t.inspection_id===current?.id);if(!t)return '';let path=taskTrackReturn&&taskManager()?'/staff/tasks/tracking/':taskManager()&&t.assigned_to!==identity?.id?'/staff/tasks/assign/':'/staff/tasks/';return '<a class="navlink" href="'+path+'">Back to assigned tasks</a>'}
+
+/* Managers can monitor the current assignment snapshot and the immutable event history. */
+let taskTrackStatus='all',taskTrackEmployee='all',taskTrackSearch='',taskTrackHistory={},taskTrackOpen='',taskTrackReturn=false;
+function taskTrackReset(){taskTrackStatus='all';taskTrackEmployee='all';taskTrackSearch='';taskTrackHistory={};taskTrackOpen='';taskTrackReturn=false}
+const taskTrackDate=x=>x?new Date(x).toLocaleString('en-US',{timeZone:'America/Los_Angeles',dateStyle:'short',timeStyle:'short'}):'—';
+function taskTrackingPanel(){
+ if(!taskManager())return '';
+ const counts=Object.fromEntries(Object.keys(taskNames).map(s=>[s,taskRows.filter(t=>t.status===s).length]));
+ let names=new Map(taskStaff.map(s=>[s.id,s.name]));taskRows.forEach(t=>{if(!names.has(t.assigned_to))names.set(t.assigned_to,t.assigned_label)});
+ let query=taskTrackSearch.trim().toLowerCase(),rows=taskRows.filter(t=>{let r=taskVehicle(t.inspection_id);return (taskTrackStatus==='all'||t.status===taskTrackStatus)&&(taskTrackEmployee==='all'||t.assigned_to===taskTrackEmployee)&&(!query||[t.title,t.assigned_label,r?title(r):'',r?.v?.stock,r?.v?.vin].join(' ').toLowerCase().includes(query))});
+ let stats='<div class="tracking-stats">'+Object.entries(taskNames).map(([k,n])=>'<button class="stat tracking-stat '+(taskTrackStatus===k?'tracking-selected':'')+'" data-track-filter="'+k+'"><small>'+esc(n)+'</small><strong>'+counts[k]+'</strong></button>').join('')+'</div>';
+ let filters='<form class="tracking-filters" id="taskTrackFilter"><label>Employee<select id="trackEmployee"><option value="all">All employees</option>'+[...names.entries()].sort((a,b)=>a[1].localeCompare(b[1])).map(([id,name])=>'<option value="'+esc(id)+'" '+(taskTrackEmployee===id?'selected':'')+'>'+esc(name)+'</option>').join('')+'</select></label><label>Status<select id="trackStatus"><option value="all">All statuses</option>'+Object.entries(taskNames).map(([k,n])=>'<option value="'+k+'" '+(taskTrackStatus===k?'selected':'')+'>'+esc(n)+'</option>').join('')+'</select></label><label>Search vehicle or task<input id="trackSearch" value="'+esc(taskTrackSearch)+'" placeholder="Stock #, vehicle, task"></label><button class="primary" type="submit">Apply filters</button><button type="button" data-track-reset>Clear</button></form>';
+ const list=rows.map(t=>{let r=taskVehicle(t.inspection_id),history=taskTrackHistory[t.id];let detail=taskTrackOpen===t.id?'<div class="tracking-history"><h3>Assignment history</h3>'+(history===undefined?'<p class="muted">Loading history…</p>':typeof history==='string'?'<p class="error">'+esc(history)+'</p>':history.length?history.map(e=>'<div class="tracking-event"><strong>'+esc(e.action)+'</strong><span>'+esc(taskTrackDate(e.occurred_at))+' · '+esc(e.actor_label)+'</span><small>'+esc(e.previous_assignee&&e.previous_assignee!==e.new_assignee?e.previous_assignee+' → '+e.new_assignee:e.new_assignee)+'</small></div>').join(''):'<p class="muted">No historical events recorded yet. Tracking began when this feature was enabled.</p>')+'</div>':'';
+ return '<article class="tracking-row"><div><h3>'+esc(t.title)+' <span class="pill '+(t.status==='completed'?'ok':t.status==='cancelled'?'':'warn')+'">'+taskNames[t.status]+'</span></h3><p>'+esc(r?title(r)+' · Stock '+(r.v.stock||'—'):'Vehicle information unavailable')+'</p><strong>'+esc(names.get(t.assigned_to)||t.assigned_label)+'</strong><div class="tracking-dates"><small>Created: '+esc(taskTrackDate(t.created_at))+'</small><small>Last update: '+esc(taskTrackDate(t.updated_at))+'</small>'+(t.completed_at?'<small>Completed: '+esc(taskTrackDate(t.completed_at))+'</small>':'')+'</div></div><div class="task-actions">'+(r?'<a class="task-open-link" href="/staff/checkin/?task='+encodeURIComponent(t.id)+'&amp;from=tracking">Open inspection →</a>':'')+'<button data-track-history="'+esc(t.id)+'">'+(taskTrackOpen===t.id?'Hide history':'History')+'</button></div>'+detail+'</article>'}).join('');
+ return '<div class="inline between"><h2>Assignment overview</h2><button data-task="refresh" class="ghost">Refresh</button></div>'+(taskError?'<p class="info alert" role="alert">'+esc(taskError)+'</p>':'')+(!taskLoaded?'<p class="muted">Loading assignment records…</p>':stats+filters+'<h2 class="tracking-list-title">Assignments ('+rows.length+')</h2>'+(list||'<p class="muted">No assignments match these filters.</p>'));
+}
+function taskTrackingPage(){if(!taskManager())return header()+'<main class="dash"><h1>Management access required</h1><a href="/staff/tasks/">My assigned tasks</a></main>';return header()+'<main class="dash"><div class="heading"><div><h1>Assignment tracking</h1><p class="muted">Monitor technician workload and progress, including completed and cancelled work. All times are Pacific.</p></div><a class="task-open-link" href="/staff/tasks/assign/">Assign tasks</a></div>'+(cloudError?'<div class="info alert">'+esc(cloudError)+'</div>':'')+taskSection('tracking')+'</main>'}
+function taskTrackApply(){taskTrackEmployee=$('#trackEmployee')?.value||'all';taskTrackStatus=$('#trackStatus')?.value||'all';taskTrackSearch=$('#trackSearch')?.value||'';document.activeElement?.blur();taskMount()}
+app.addEventListener('submit',e=>{if(e.target.id==='taskTrackFilter'){e.preventDefault();if(taskManager()&&view==='tracking')taskTrackApply()}});
+app.addEventListener('click',async e=>{
+ if(view!=='tracking'||!taskManager())return;
+ let b=e.target.closest('[data-track-filter],[data-track-reset],[data-track-history]');if(!b)return;b.blur();
+ if(b.dataset.trackFilter){taskTrackStatus=b.dataset.trackFilter;taskMount();return}
+ if(b.hasAttribute('data-track-reset')){taskTrackEmployee='all';taskTrackStatus='all';taskTrackSearch='';taskMount();return}
+ let id=b.dataset.trackHistory;if(taskTrackOpen===id){taskTrackOpen='';taskMount();return}
+ taskTrackOpen=id;delete taskTrackHistory[id];taskMount();const epoch=authEpoch;
+ try{const {data,error}=await sb.from('dales_task_history').select('*').eq('task_id',id).order('occurred_at',{ascending:false}).limit(250);if(error)throw error;if(epoch!==authEpoch)return;taskTrackHistory[id]=data||[]}
+ catch(e){if(epoch!==authEpoch)return;taskTrackHistory[id]=e.message||'Unable to load history.'}if(epoch===authEpoch)taskMount()
+});

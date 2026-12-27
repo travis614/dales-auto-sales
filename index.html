@@ -4,6 +4,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script>
+    // Desktop visitors start with inventory; explicit home and service links stay accessible.
+    if (window.matchMedia('(min-width: 900px) and (hover: hover) and (pointer: fine)').matches &&
+        !new URLSearchParams(window.location.search).has('home') && !window.location.hash) {
+        window.location.replace('/inventory/');
+    }
+    </script>
 
     <meta name="description" content="Dales Auto Sales in Roseburg, Oregon. Used vehicle sales, financing, automotive repair, online payments and service appointments.">
 

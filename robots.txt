@@ -1,0 +1,8 @@
+# Public dealership pages may be crawled by all search engines.
+User-agent: *
+Allow: /
+Disallow: /database/
+Disallow: /supabase/
+
+# Staff pages have noindex and independently enforced sign-in.
+Sitemap: https://dealsatdales.com/sitemap.xml

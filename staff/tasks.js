@@ -41,7 +41,7 @@ function taskWorkspacePage(){
 function taskSection(scope){return '<section class="card task-panel" id="taskPanel" data-task-scope="'+esc(scope)+'">'+taskPanel(scope)+'</section>'}
 function taskMount(){let panel=document.querySelector('#taskPanel');if(panel){let focused=panel.contains(document.activeElement);if(!focused||taskBusy)panel.innerHTML=taskPanel(panel.dataset.taskScope)}}
 async function loadTasks(force=false){
- if(!identity||!sb||!['home','edit','tasks','assign'].includes(view)||(view==='assign'&&!taskManager())||(taskLoading&&!force)||(taskBusy&&!force))return;
+ if(!identity||!sb||!['home','tasks','assign'].includes(view)||(view==='home'&&!new URLSearchParams(location.search).has('task'))||(view==='assign'&&!taskManager())||(taskLoading&&!force)||(taskBusy&&!force))return;
  const epoch=authEpoch,request=++taskRequest;taskLoading=true;
  try{
   let rows=[],from=0;
@@ -52,7 +52,7 @@ async function loadTasks(force=false){
  finally{if(epoch===authEpoch&&request===taskRequest){taskLoading=false;taskMount()}}
 }
 async function taskWrite(rpc,args,success,after){
- if(taskBusy||!identity)return;let epoch=authEpoch;taskBusy=true;taskNotice='';taskError='';taskMount();
+ if(taskBusy||!identity||!taskWorkspace())return;let epoch=authEpoch;taskBusy=true;taskNotice='';taskError='';taskMount();
  try{const {error}=await sb.rpc(rpc,args);if(error)throw error;if(epoch!==authEpoch)return;after?.();taskNotice=success;await Promise.all([loadTasks(true),taskNotificationLoad(true)])}
  catch(e){if(epoch!==authEpoch)return;taskError=e.message||'Assignment could not be saved.'}
  finally{if(epoch===authEpoch){taskBusy=false;taskMount()}}
@@ -65,7 +65,7 @@ app.addEventListener('submit',e=>{let form=e.target.closest('[data-task-form]');
  document.activeElement?.blur();taskWrite('dales_task_assign',{p_inspection_id:id,p_assignee:d.assignee,p_kind:desc?'task':'inspection',p_title:desc,p_task_id:null,p_revision:null},'Work assigned.',()=>{delete taskDrafts[scope]})
 });
 app.addEventListener('click',e=>{
- let b=e.target.closest('[data-task]');if(!b||!identity||taskBusy)return;
+ let b=e.target.closest('[data-task]');if(!b||!identity||taskBusy||!taskWorkspace())return;
  let act=b.dataset.task,t=taskRows.find(x=>x.id===b.dataset.taskId);
  b.blur();if(act==='refresh'){taskNotice='';if(taskWorkspace())refreshCloud();else loadTasks();return}
  if(act==='filter'){taskFilter=b.dataset.filter;taskMount();return}
@@ -86,7 +86,7 @@ function taskNotificationMarkup(){
  return '<div class="task-notification-head"><div><h2><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg> You have '+n+' open assignment'+(n===1?'':'s')+'</h2><p>Your assigned inspections and tasks are ready to review.</p></div><a class="task-notification-all" href="/staff/tasks/">View assigned tasks</a></div><div class="task-notification-list">'+taskNotificationRows.map(t=>'<div class="task-notification-item"><div><strong>'+esc(t.title)+'</strong>'+(t.vehicle?'<span>'+esc(t.vehicle)+'</span>':'')+'<small>'+esc(taskNames[t.status])+'</small></div><a href="/staff/checkin/?task='+encodeURIComponent(t.id)+'">View assignment <span aria-hidden="true">→</span></a></div>').join('')+'</div>'+(n>taskNotificationRows.length?'<p class="task-notification-more">+'+(n-taskNotificationRows.length)+' more open assignments</p>':'');
 }
 function taskNotificationSection(){
- if(view==='tasks')return '';const html=taskNotificationMarkup();return '<section id="taskNotifications" class="task-notifications" aria-label="Your task notifications" aria-live="polite" '+(!html?'hidden':'')+'>'+html+'</section>';
+ if(view==='tasks'||view==='edit')return '';const html=taskNotificationMarkup();return '<section id="taskNotifications" class="task-notifications" aria-label="Your task notifications" aria-live="polite" '+(!html?'hidden':'')+'>'+html+'</section>';
 }
 function taskNotificationMount(){let el=document.querySelector('#taskNotifications');if(!el)return;let html=taskNotificationMarkup();if(el.innerHTML!==html&&!el.contains(document.activeElement))el.innerHTML=html;el.hidden=!html}
 async function taskNotificationLoad(force=false){
@@ -110,9 +110,12 @@ function taskOpenFromLink(){
  url.searchParams.delete('task');history.replaceState(null,'',url.pathname+url.search+url.hash);
  if(!r){message='This assignment is no longer available to you. Use View assigned tasks to review current work.';render();return}
  taskDeepLinkTarget=t.id;current=r;view='edit';message='';render();
- requestAnimationFrame(()=>{let row=document.getElementById('task-row-'+t.id);if(row){if(row.closest('details'))row.closest('details').open=true;row.scrollIntoView({block:'center'});row.focus({preventScroll:true})}})
+ window.scrollTo(0,0)
 }
 app.addEventListener('click',e=>{if(e.target.closest('[data-task-notification-retry]')){document.activeElement?.blur();taskNotificationLoad(true)}});
 window.addEventListener('focus',()=>{taskNotificationLoad();if(taskWorkspace())refreshCloud()});
 window.addEventListener('online',()=>taskNotificationLoad());
 setInterval(()=>{if(!document.hidden){taskNotificationLoad();if(taskWorkspace()&&!document.querySelector('#taskPanel')?.contains(document.activeElement))refreshCloud()}},30000);
+
+/* Navigation only: no assignment UI is embedded in the inspection editor. */
+function taskInspectionReturn(){let t=taskRows.find(t=>t.id===taskDeepLinkTarget&&t.inspection_id===current?.id);if(!t)return '';let path=taskManager()&&t.assigned_to!==identity?.id?'/staff/tasks/assign/':'/staff/tasks/';return '<a class="navlink" href="'+path+'">Back to assigned tasks</a>'}

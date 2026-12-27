@@ -35,9 +35,9 @@ async function api(path,method='GET',body){
  const e=Error('This inspection changed or was removed on another device.');e.status=409;e.data={revision:old?.revision||0,deleted:!!old?.deleted};throw e;
 }
 async function establishSession(session,event){
- if(!session){if(typeof inventoryReset==='function')inventoryReset();if(typeof photoReset==='function')photoReset();authEpoch++;authSession=null;identity=null;staffRows=null;staffMessage='';profileMessage='';loaded=false;records=[];pending={};revisions={};current=null;view=initialView;authMode='login';render();return}
+ if(!session){if(typeof taskReset==='function')taskReset();if(typeof inventoryReset==='function')inventoryReset();if(typeof photoReset==='function')photoReset();authEpoch++;authSession=null;identity=null;staffRows=null;staffMessage='';profileMessage='';loaded=false;records=[];pending={};revisions={};current=null;view=initialView;authMode='login';render();return}
  if(authSession?.user?.id===session.user.id&&authMode==='app'&&event!=='PASSWORD_RECOVERY'){authSession=session;return}
- const epoch=++authEpoch;authSession=session;authMode=(event==='PASSWORD_RECOVERY'||onboarding)?'password':'loading';render();
+ const epoch=++authEpoch;if(typeof taskReset==='function')taskReset();authSession=session;authMode=(event==='PASSWORD_RECOVERY'||onboarding)?'password':'loading';render();
  if(authMode==='password')return;
  try{const who=await api('/api/me');if(epoch!==authEpoch)return;identity=who;pendingKey='dales-checkin-pending-v2-'+who.id;loadPending();authMode='app';authError='';render();if(view==='management')await loadStaff();else if(view==='inventory'||view==='deals')await loadInventory();else await refreshCloud()}
  catch(e){if(epoch!==authEpoch)return;identity=null;authMode='denied';authError=e.message;render()}

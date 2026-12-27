@@ -33,3 +33,9 @@ Sign-in alone is not authorization: a confirmed, non-anonymous Supabase identity
 ### Existing lot / Facebook imports
 - Apply dales_legacy_inventory.sql after dales_inventory.sql. Existing lot records imported with an explicit manager-authorized legacy source ID/date do not fabricate check-ins. New auction vehicles still require the original approval rules. Source photo references and imported JPEGs are retained in a separate table; only photos referenced by a public inventory snapshot are anonymous-readable. Staff can edit, add new sale photos, republish, unpublish or mark sold in the existing inventory editor. Missing VIN/stock/mileage on older ads are not invented; complete these in staff inventory as records are verified. Missing price prevents publication.
 - Imported ad records start as drafts. Publish only when the dealership authorizes the import; legacy records carry nullable inspection IDs into deal intake. The legacy JPEG table is a one-time import bridge, not the regular upload mechanism. Include the table in backups.
+
+## Inspection assignments
+- Apply `dales_inspection_tasks.sql` after the staff account lifecycle and check-in migrations. Managers assign whole inspections or specific tasks to active confirmed staff accounts, and can reassign, cancel or reopen completed tasks. Technicians see and update only their own assigned tasks; inspection records remain shared. Assignments do not change inspection report status or retail approval. Include `dales_inspection_tasks` in backups and future private-server migrations.
+
+## VIN camera scanning and plate capture
+- The check-in screen uses the browser's native BarcodeDetector and rear camera over HTTPS. Frames are processed locally; the technician confirms the VIN before the existing NHTSA decode call. Manual entry remains available on unsupported browsers. Plate and state are optional private inspection metadata; no external plate-to-VIN lookup is configured.

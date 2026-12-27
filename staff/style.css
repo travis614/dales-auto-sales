@@ -17,3 +17,15 @@
 @media print{.reportheader{min-height:80px}.report-logo{float:right;width:100px;height:66px}}
 .settings-main{max-width:1120px;margin:auto;padding:32px 24px 64px}.settings-form{display:flex;flex-direction:column;gap:14px}.settings-form>button{align-self:flex-start}.settings-form input[readonly]{background:#f0f3f6;color:#536478}.confirm-label{display:flex;align-items:center;gap:9px;margin:12px 0 7px;color:#283847}.confirm-label input{min-height:20px;width:20px;accent-color:#b3232a;flex-shrink:0}.staff-detail{display:block;margin-top:5px;color:#657787;font-size:.85rem}.staff-table td{vertical-align:middle}.settings-form [hidden]{display:none!important}.staff-table button{white-space:nowrap}.settings-main .navlink{background:#303030;color:#fff}
 @media(max-width:550px){.settings-main{padding:20px 14px 40px}.staff-table{min-width:620px}}
+
+/* Exact-size official US Letter Buyers Guide pages; separate from inspection margins. */
+.record .actions{flex-wrap:wrap;justify-content:flex-end}
+@media(max-width:500px){.record .actions{justify-content:flex-start}}
+@media print{
+ @page buyers-guide{size:letter;margin:0}
+ .buyers-guide-sheet{page:buyers-guide;position:relative;box-sizing:border-box;width:612pt;height:791.9pt;break-before:page;break-inside:avoid;overflow:hidden;margin:0;padding:0;background:white;color:#000;font-family:Arial,sans-serif}
+ .buyers-guide-sheet:first-child{break-before:auto}
+ .guide-art{display:block;position:absolute;inset:0;width:612pt;height:792pt;max-width:none;max-height:none;margin:0;padding:0}
+ .guide-value{position:absolute;display:flex;align-items:center;box-sizing:border-box;padding:0 2pt;color:#000;background:transparent;line-height:1;white-space:nowrap;overflow:visible;font-family:Arial,sans-serif;font-weight:400;text-transform:none}
+ .guide-as-is{position:absolute;left:81.213pt;top:196.062pt;width:22pt;height:22pt;display:flex;align-items:center;justify-content:center;font: bold 19pt Arial,sans-serif;color:#000}
+}

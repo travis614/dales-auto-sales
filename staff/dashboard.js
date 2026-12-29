@@ -3,7 +3,7 @@ const portalWeatherPoint='43.2191,-123.4879'; // Roseburg OR 97471 ZIP-area refe
 const portalForecastLink='https://forecast.weather.gov/MapClick.php?lat=43.2191&lon=-123.4879';
 let portalState;
 function portalReset(){
- portalState={hours:null,value:null,weather:null,loading:false,lastLoad:0,query:'',lookup:null,searching:false,application:'',request:0,lookupRequest:0};
+ portalState={hours:null,value:null,weather:null,loading:false,lastLoad:0,query:'',lookup:null,searching:false,application:'',request:0,lookupRequest:0,ari:null,ariTesting:false};
 }
 portalReset();
 function portalActive(epoch){return view==='portal'&&authMode==='app'&&identity&&authEpoch===epoch}
@@ -124,16 +124,39 @@ function portalLookupMarkup(){
  if(!results.length)return '<p class="muted" role="status">No vehicle found for '+esc(state.lookup.query)+'. Check the stock number or VIN and try again.</p>';
  return '<p class="muted" role="status">'+results.length+' matching vehicle'+(results.length===1?'':'s')+'</p>'+results.map(({r,d,vehicle:v})=>'<div class="portal-lookup-result"><div><h3>'+esc(listingTitle(v))+'</h3><p>Stock '+esc(v.stock||'—')+' · VIN '+esc(v.vin||'—')+'</p><small>'+esc(r?.status||'Imported inventory')+(d?' · '+esc(invStatus(d)):'')+'</small></div><div class="inline">'+(r?'<a class="task-open-link" href="/staff/checkin/?record='+encodeURIComponent(r.id)+'">Inspection</a>':'')+(d?'<a class="task-open-link" href="/staff/inventory/?ad='+encodeURIComponent(d.id)+'">'+(d.status==='sold'?'Sold ad record':'Open ad')+'</a>':r?'<a class="task-open-link" href="/staff/inventory/?inspection='+encodeURIComponent(r.id)+'">Prepare ad</a>':'')+'</div></div>').join('');
 }
+function portalAriMarkup(){
+ const state=portalState, result=state.ari;
+ if(state.ariTesting)return '<p class="muted" role="status">Testing the secure ARI connection…</p>';
+ if(!result)return '<p class="muted">Check the server-side API credential and available permissions.</p>';
+ if(result.error)return '<p class="info alert" role="alert">'+esc(result.error)+'</p>';
+ if(!result.configured)return '<p class="info alert">ARI_API_KEY is not configured in Supabase Edge Function secrets.</p>';
+ const labels={capabilities:'Scoped capabilities',vehicles:'Vehicle records',invoices:'Invoices',estimates:'Estimates',jobCards:'Job cards',appointments:'Appointments'};
+ const results=result.results||{},cap=results.capabilities?.capabilities,permissions=Array.isArray(cap?.permissions)?cap.permissions:[],actions=cap?.actions||{};
+ const details=Object.entries(results).map(([key,value])=>'<div class="portal-metric-row"><span>'+esc(labels[key]||key)+'</span><strong class="'+(value?.ok?'portal-good':'')+'">'+(value?.ok?'Available':esc(value?.status?'HTTP '+value.status+(value.code?' — '+value.code:''):'Connection unavailable'))+'</strong></div>').join('');
+ return '<p class="'+(result.connected?'info':'info alert')+'" role="status">'+(result.connected?'Connected to ARI.':'ARI connection not verified.')+' '+(result.keyMode==='scoped'?'Scoped capability endpoint available.':result.keyMode==='standard-read'?'Standard read API available; write access not verified.':'Check the API key and ARI account permissions.')+'</p>'+details+(permissions.length?'<p><strong>Reported permissions</strong><br>'+esc(permissions.join(', '))+'</p>':'')+(Object.keys(actions).length?'<p><strong>Reported actions</strong></p>'+Object.entries(actions).map(([name,value])=>'<div class="portal-metric-row"><span>'+esc(name)+'</span><strong>'+esc(value===true?'Enabled':value===false?'Disabled':'Reported')+'</strong></div>').join(''):'')+'<p class="muted">No customer records were displayed or changed.</p><p class="muted">Checked '+esc(new Date(result.checkedAt).toLocaleString())+'</p>';
+}
+async function portalTestAri(){
+ if(view!=='portal'||authMode!=='app'||identity?.role!=='manager'||portalState.ariTesting)return;
+ const state=portalState,epoch=authEpoch;state.ariTesting=true;state.ari=null;portalMount();
+ try{
+  const {data,error}=await sb.functions.invoke('dales-ari',{body:{action:'status'}});
+  if(error)throw error;
+  if(!data||typeof data.configured!=='boolean')throw Error('Invalid connection response');
+  if(portalActive(epoch)&&state===portalState)state.ari=data;
+ }catch(err){if(portalActive(epoch)&&state===portalState)state.ari={error:'Connection test could not be completed. Confirm your manager sign-in, then try again.'}}
+ finally{state.ariTesting=false;if(portalActive(epoch)&&state===portalState)portalMount()}
+}
 function portalDashboardMarkup(modules){
- return '<main class="portal-main portal-dashboard"><div class="portal-heading"><div><h1>Employee dashboard</h1><p class="muted">Welcome, '+esc(identity?.name||identity?.email||'Dales staff')+'.</p></div><form id="portalAppForm" class="portal-app-select"><label for="portalAppSelect">Applications</label><div class="inline"><select id="portalAppSelect" required><option value="">Select application</option>'+modules.map(m=>'<option value="'+esc(m.href)+'" '+(portalState.application===m.href?'selected':'')+'>'+esc(m.name)+'</option>').join('')+'</select><button class="primary" type="submit">Open</button></div></form></div><section class="card portal-lookup"><h2>Vehicle lookup</h2><form id="portalSearchForm" class="portal-search"><label class="sr-only" for="portalQuery">Stock number or VIN</label><input id="portalQuery" value="'+esc(portalState.query)+'" placeholder="Stock number, VIN, or last 8 of VIN" autocomplete="off" autocapitalize="characters" required><button class="primary" type="submit" '+(portalState.searching?'disabled':'')+'>Search</button></form><div id="portalLookup">'+portalLookupMarkup()+'</div></section><div class="portal-summary-head"><h2>At a glance</h2><button class="ghost" data-portal-refresh '+(portalState.loading?'disabled':'')+'>'+(portalState.loading?'Refreshing…':'Refresh dashboard')+'</button></div><div class="portal-summary-grid"><section class="card portal-metric"><div class="inline between"><h2>My worked hours</h2><a href="/staff/timeclock/">Time clock</a></div><div id="portalHours">'+portalHoursMarkup()+'</div></section><section class="card portal-metric"><div class="inline between"><h2>Advertised inventory value</h2><a href="/staff/inventory/">Inventory</a></div><div id="portalValue">'+portalValueMarkup()+'</div></section></div><section class="card portal-weather"><div class="inline between"><div><h2>Weather forecast</h2><p class="muted">Roseburg, OR 97471</p></div><a href="'+esc(portalForecastLink)+'" target="_blank" rel="noopener">Full forecast</a></div><div id="portalWeather">'+portalWeatherMarkup()+'</div></section></main>';
+ return '<main class="portal-main portal-dashboard"><div class="portal-heading"><div><h1>Employee dashboard</h1><p class="muted">Welcome, '+esc(identity?.name||identity?.email||'Dales staff')+'.</p></div><form id="portalAppForm" class="portal-app-select"><label for="portalAppSelect">Applications</label><div class="inline"><select id="portalAppSelect" required><option value="">Select application</option>'+modules.map(m=>'<option value="'+esc(m.href)+'" '+(portalState.application===m.href?'selected':'')+'>'+esc(m.name)+'</option>').join('')+'</select><button class="primary" type="submit">Open</button></div></form></div><section class="card portal-lookup"><h2>Vehicle lookup</h2><form id="portalSearchForm" class="portal-search"><label class="sr-only" for="portalQuery">Stock number or VIN</label><input id="portalQuery" value="'+esc(portalState.query)+'" placeholder="Stock number, VIN, or last 8 of VIN" autocomplete="off" autocapitalize="characters" required><button class="primary" type="submit" '+(portalState.searching?'disabled':'')+'>Search</button></form><div id="portalLookup">'+portalLookupMarkup()+'</div></section><div class="portal-summary-head"><h2>At a glance</h2><button class="ghost" data-portal-refresh '+(portalState.loading?'disabled':'')+'>'+(portalState.loading?'Refreshing…':'Refresh dashboard')+'</button></div><div class="portal-summary-grid"><section class="card portal-metric"><div class="inline between"><h2>My worked hours</h2><a href="/staff/timeclock/">Time clock</a></div><div id="portalHours">'+portalHoursMarkup()+'</div></section><section class="card portal-metric"><div class="inline between"><h2>Advertised inventory value</h2><a href="/staff/inventory/">Inventory</a></div><div id="portalValue">'+portalValueMarkup()+'</div></section></div><section class="card portal-weather"><div class="inline between"><div><h2>Weather forecast</h2><p class="muted">Roseburg, OR 97471</p></div><a href="'+esc(portalForecastLink)+'" target="_blank" rel="noopener">Full forecast</a></div><div id="portalWeather">'+portalWeatherMarkup()+'</div></section>'+(identity?.role==='manager'?'<section class="card portal-metric"><div class="inline between"><h2>ARI repair system</h2><button class="primary" data-ari-test '+(portalState.ariTesting?'disabled':'')+'>'+(portalState.ariTesting?'Testing…':'Test ARI connection')+'</button></div><div id="portalAri" aria-live="polite">'+portalAriMarkup()+'</div></section>':'')+'</main>';
 }
 function portalMount(){
  if(view!=='portal')return;
- for(const [id,markup] of [['portalHours',portalHoursMarkup],['portalValue',portalValueMarkup],['portalWeather',portalWeatherMarkup],['portalLookup',portalLookupMarkup]]){
+ for(const [id,markup] of [['portalHours',portalHoursMarkup],['portalValue',portalValueMarkup],['portalWeather',portalWeatherMarkup],['portalLookup',portalLookupMarkup],['portalAri',portalAriMarkup]]){
   const el=$('#'+id);if(el)el.innerHTML=markup();
  }
  const refresh=$('[data-portal-refresh]');if(refresh){refresh.disabled=portalState.loading;refresh.textContent=portalState.loading?'Refreshing…':'Refresh dashboard'}
  const submit=$('#portalSearchForm button');if(submit)submit.disabled=portalState.searching;
+ const ari=$('[data-ari-test]');if(ari){ari.disabled=portalState.ariTesting;ari.textContent=portalState.ariTesting?'Testing…':'Test ARI connection'}
 }
 app.addEventListener('input',e=>{if(view==='portal'&&e.target.id==='portalQuery'){portalState.query=e.target.value;portalState.lookup=null;portalState.lookupRequest++;portalState.searching=false;const result=$('#portalLookup');if(result)result.innerHTML='';const submit=$('#portalSearchForm button');if(submit)submit.disabled=false}});
 app.addEventListener('change',e=>{if(view==='portal'&&e.target.id==='portalAppSelect')portalState.application=e.target.value});
@@ -142,7 +165,7 @@ app.addEventListener('submit',e=>{
  if(e.target.id==='portalSearchForm'){e.preventDefault();void portalSearch()}
  if(e.target.id==='portalAppForm'){e.preventDefault();const path=$('#portalAppSelect')?.value;if(path&&/^\/staff\/[a-z/]+\/$/.test(path))location.assign(path)}
 });
-app.addEventListener('click',e=>{if(view==='portal'&&e.target.closest('[data-portal-refresh]'))void portalLoad(true)});
+app.addEventListener('click',e=>{if(view==='portal'&&e.target.closest('[data-portal-refresh]'))void portalLoad(true);if(view==='portal'&&e.target.closest('[data-ari-test]'))void portalTestAri()});
 window.addEventListener('focus',()=>{if(view==='portal')void portalLoad()});
 window.addEventListener('online',()=>{if(view==='portal')void portalLoad(true)});
 setInterval(()=>{if(view==='portal'&&!document.hidden)void portalLoad()},300000);

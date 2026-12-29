@@ -1,7 +1,7 @@
 /* Private inventory editor — public listing is a separately published snapshot. */
-let invRecords=[],invDrafts=[],invDeals=[],invEditing=null,invDirty=false,invLoading=false,invBusy=false,invMessage='',invError=false,invPhotos={},invLoaded=false;
+let invRecords=[],invDrafts=[],invDeals=[],invEditing=null,invDirty=false,invLoading=false,invBusy=false,invMessage='',invError=false,invPhotos={},invLoaded=false,invLinkHandled=false;
 const saleBucket='dales-sale-photos';
-function inventoryReset(){invRecords=[];invDrafts=[];invDeals=[];invEditing=null;invDirty=false;invLoading=false;invBusy=false;invMessage='';invError=false;invPhotos={};invLoaded=false}
+function inventoryReset(){invRecords=[];invDrafts=[];invDeals=[];invEditing=null;invDirty=false;invLoading=false;invBusy=false;invMessage='';invError=false;invPhotos={};invLoaded=false;invLinkHandled=false}
 function invSource(id){return invRecords.find(r=>r.id===id)}
 function invReady(r){return !!r&&r.status==='Completed'&&r.final?.decision==='Approved for retail sale'}
 function vehicleFromInspection(r){return Object.fromEntries(listingKeys.map(k=>[k,String(r.v?.[k]??'')]))}
@@ -99,12 +99,45 @@ function inventoryEditor(){
 }
 async function loadInventory(){
  if(invLoading||!identity)return;invLoading=true;render();
+ const epoch=authEpoch;
  try{
-  const result=await api('/api/records');invRecords=result.records.map(x=>x.record);
-  const {data,error}=await sb.from('dales_inventory_drafts').select('*').order('updated_at',{ascending:false});if(error)throw error;invDrafts=data||[];
-  if(identity.role==='manager'){const q=await sb.from('dales_deal_intake').select('*').order('created_at',{ascending:false});if(q.error)throw q.error;invDeals=q.data||[]}
+  const result=await api('/api/records');if(epoch!==authEpoch)return;invRecords=result.records.map(x=>x.record);
+  const drafts=await portalPaged(()=>sb.from('dales_inventory_drafts').select('*').order('updated_at',{ascending:false}).order('id'));
+  if(epoch!==authEpoch)return;invDrafts=drafts;
+  if(identity.role==='manager'){const q=await sb.from('dales_deal_intake').select('*').order('created_at',{ascending:false});if(q.error)throw q.error;if(epoch!==authEpoch)return;invDeals=q.data||[]}
   invLoaded=true;
- }catch(e){invError=true;invMessage=e.message||'Unable to load inventory'}finally{invLoading=false;render()}
+ }catch(e){if(epoch!==authEpoch)return;invError=true;invMessage=e.message||'Unable to load inventory'}finally{if(epoch===authEpoch){invLoading=false;render()}}
+ if(epoch===authEpoch&&invLoaded&&view==='inventory'&&!invLinkHandled)await invOpenLink();
+}
+async function invOpenLink(){
+ invLinkHandled=true;
+ const params=new URLSearchParams(location.search),source=params.get('inspection'),ad=params.get('ad'),handoff=params.get('handoff')==='1';
+ if(!source&&!ad)return;
+ const r=source?invSource(source):null,d=ad?invDrafts.find(x=>x.id===ad):invDraftFor(source);
+ if((!r&&!d)||(handoff&&!d&&!isClosed(r))){invError=true;invMessage=handoff?'Complete and save the inspection before handing it off.':'Vehicle or ad not found.';render();return}
+ await invOpenEditor(r,d,{handoff});
+}
+async function invOpenEditor(r,d,{handoff=false}={}){
+ if(!d&&!r){invMessage='Vehicle or ad not found.';invError=true;render();return}
+ invEditing=d?structuredClone(d):{inspection_id:r.id,vehicle:vehicleFromInspection(r),price:null,headline:'',description:'',features:'',guarantee:'',photos:[],status:'draft'};
+ invDirty=false;invMessage='';invError=false;invPhotos={};render();window.scrollTo(0,0);
+ if(d){await invRun(async()=>{await loadSaleImages();if(handoff)invMessage=d.status==='sold'?'This vehicle is already sold. Its ad record is read-only.':'Existing ad opened. Check-in handoff does not replace saved text or photos.'});return}
+ const epoch=authEpoch;
+ await invPopulateAd(invEditing,{automatic:true});
+ if(handoff&&epoch===authEpoch&&view==='inventory'&&invEditing&&!invEditing.id){
+  const decodeMessage=invMessage;
+  await invRun(async()=>{
+   try{await persistInventory()}
+   catch(error){
+    // Another staff member may have created the unique inspection-linked ad concurrently.
+    if(error.code!=='23505')throw error;
+    const existing=await sb.from('dales_inventory_drafts').select('*').eq('inspection_id',r.id).maybeSingle();
+    if(existing.error||!existing.data)throw error;
+    setInvRow(existing.data);await loadSaleImages();invMessage='An ad already exists for this inspection. Opened the saved ad without overwriting it.';return;
+   }
+   invMessage='Check-in handed off. Draft saved; add sale photos and edit the ad. '+decodeMessage;
+  });
+ }
 }
 async function loadSaleImages(){
  const d=invEditing;invPhotos={};if(!d?.id||!d.photos.length)return;
@@ -149,8 +182,8 @@ app.addEventListener('change',e=>{if(['inventoryPhotoFiles','inventoryCamera'].i
 app.addEventListener('click',async e=>{
  const b=e.target.closest('[data-inv]');if(!b||!identity||view!=='inventory'||invBusy)return;const a=b.dataset.inv;
  if(a==='refresh'){invMessage='';return loadInventory()}
- if(a==='open'||a==='open-sold'||a==='open-legacy'){const d=a!=='open'?invDrafts.find(x=>x.id===b.dataset.id):invDraftFor(b.dataset.source);const r=invSource(b.dataset.source);invEditing=d?structuredClone(d):{inspection_id:r.id,vehicle:vehicleFromInspection(r),price:null,headline:'',description:'',features:'',guarantee:'',photos:[],status:'draft'};invDirty=false;invMessage='';invPhotos={};render();if(d)await invRun(loadSaleImages);else await invPopulateAd(invEditing,{automatic:true});return}
- if(a==='back'){if(invDirty&&!confirm('Discard unsaved ad changes?'))return;invEditing=null;invDirty=false;invPhotos={};invMessage='';render();return}
+ if(a==='open'||a==='open-sold'||a==='open-legacy'){const d=a!=='open'?invDrafts.find(x=>x.id===b.dataset.id):invDraftFor(b.dataset.source);const r=invSource(b.dataset.source);return invOpenEditor(r,d)}
+ if(a==='back'){if(invDirty&&!confirm('Discard unsaved ad changes?'))return;invEditing=null;invDirty=false;invPhotos={};invMessage='';invError=false;history.replaceState(null,'',location.pathname);render();return}
  if(!invEditing)return;
  const d=invEditing;
  if(a==='copy'){try{await navigator.clipboard.writeText(listingAdText(d,d.status==='published'?listingUrl(d.id):''));invMessage='Facebook ad copied.';invError=false;render()}catch{invMessage='Select and copy the ad text manually.';invError=true;render()}return}
@@ -184,3 +217,4 @@ function legacySourceCard(d){
  if(!d.legacy_source_id)return '';
  return '<section class="card"><h2>Original Facebook advertisement</h2><p class="muted">Imported '+esc(d.legacy_source_date||'')+' post; missing details are left blank. This is an existing stock import, not an inspection report. Check that pricing, availability, mileage and any previous warranty claims are still correct.</p><div class="inline">'+(d.legacy_photo_ids||[]).map((id,i)=>/^[0-9]+$/.test(id)?'<a class="navlink" target="_blank" rel="noopener" href="https://www.facebook.com/photo/?fbid='+esc(id)+'&amp;set=pcb.'+esc(d.legacy_source_id)+'">Original photo '+(i+1)+'</a>':'').join('')+'</div></section>';
 }
+

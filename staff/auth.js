@@ -50,11 +50,11 @@ async function api(path,method='GET',body){
  const e=Error('This inspection changed or was removed on another device.');e.status=409;e.data={revision:old?.revision||0,deleted:!!old?.deleted};throw e;
 }
 async function establishSession(session,event){
- if(!session){if(typeof timeReset==='function')timeReset();if(typeof taskReset==='function')taskReset();if(typeof inventoryReset==='function')inventoryReset();if(typeof photoReset==='function')photoReset();authEpoch++;authSession=null;identity=null;staffRows=null;staffMessage='';profileMessage='';loaded=false;records=[];pending={};revisions={};current=null;view=initialView;authMode='login';render();return}
+ if(!session){if(typeof portalReset==='function')portalReset();if(typeof timeReset==='function')timeReset();if(typeof taskReset==='function')taskReset();if(typeof inventoryReset==='function')inventoryReset();if(typeof photoReset==='function')photoReset();authEpoch++;authSession=null;identity=null;staffRows=null;staffMessage='';profileMessage='';loaded=false;records=[];pending={};revisions={};current=null;view=initialView;authMode='login';render();return}
  if(authSession?.user?.id===session.user.id&&authMode==='app'&&event!=='PASSWORD_RECOVERY'){authSession=session;return}
- const epoch=++authEpoch;if(typeof timeReset==='function')timeReset();if(typeof taskReset==='function')taskReset();authSession=session;authMode=(event==='PASSWORD_RECOVERY'||onboarding)?'password':'loading';render();
+ const epoch=++authEpoch;if(typeof portalReset==='function')portalReset();if(typeof inventoryReset==='function')inventoryReset();if(typeof timeReset==='function')timeReset();if(typeof taskReset==='function')taskReset();authSession=session;authMode=(event==='PASSWORD_RECOVERY'||onboarding)?'password':'loading';render();
  if(authMode==='password')return;
- try{const who=await api('/api/me');if(epoch!==authEpoch)return;identity=who;if(['assign','tracking'].includes(view)&&who.role!=='manager'){view='tasks';history.replaceState(null,'','/staff/tasks/')}if(view==='timeadmin'&&who.role!=='manager'){view='timeclock';history.replaceState(null,'','/staff/timeclock/')}pendingKey='dales-checkin-pending-v2-'+who.id;loadPending();authMode='app';authError='';render();taskNotificationLoad();if(view==='management')await loadStaff();else if(view==='inventory'||view==='deals')await loadInventory();else if(view==='timeclock'||view==='timeadmin')await timeLoad();else await refreshCloud()}
+ try{const who=await api('/api/me');if(epoch!==authEpoch)return;identity=who;if(['assign','tracking'].includes(view)&&who.role!=='manager'){view='tasks';history.replaceState(null,'','/staff/tasks/')}if(view==='timeadmin'&&who.role!=='manager'){view='timeclock';history.replaceState(null,'','/staff/timeclock/')}pendingKey='dales-checkin-pending-v2-'+who.id;loadPending();authMode='app';authError='';render();taskNotificationLoad();if(view==='management')await loadStaff();else if(view==='inventory'||view==='deals')await loadInventory();else if(view==='timeclock'||view==='timeadmin')await timeLoad();else if(view==='portal')await portalLoad(true);else await refreshCloud()}
  catch(e){if(epoch!==authEpoch)return;identity=null;authMode='denied';authError=e.message;render()}
 }
 async function startAuth(){
@@ -77,3 +77,4 @@ app.addEventListener('click',async e=>{
  if(b.dataset.auth==='reset'){const email=$('#staffEmail').value.trim();loginEmail=email;if(!email){authError='Enter your authorized email address first.';render();return}const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:authRedirect});authError=error?'Password reset could not be requested. Try again or contact management.':'If this account is eligible, a password reset link will be sent.';render()}
 });
 render();startAuth();
+

@@ -1,0 +1,50 @@
+const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
+const app={addEventListener(){},innerHTML:''},print={innerHTML:''};
+const win={addEventListener(){},scrollTo(){},print(){},supabase:{},DALES_CONFIG:{}};
+const loc={pathname:'/staff/',search:'',hash:'',href:'https://www.dealsatdales.com/staff/',origin:'https://www.dealsatdales.com',assign(path){this.assigned=path}};
+const doc={querySelector(sel){return sel==='#app'?app:sel==='#print'?print:null},querySelectorAll(){return []},addEventListener(){},getElementById(id){return id==='print'?print:null}};
+const context=vm.createContext({console,URL,URLSearchParams,structuredClone,Date,Intl,Math,Promise,crypto,window:win,document:doc,location:loc,history:{replaceState(){}},navigator:{},setTimeout,clearTimeout,setInterval(){},alert(){},confirm(){return true},app, sessionStorage:{getItem(){return null},setItem(){}},localStorage:{getItem(){return null},setItem(){}},AbortSignal});
+for(const file of ['staff/app.js','inventory/format.js','staff/timeclock.js','staff/inventory.js','staff/dashboard.js'])vm.runInContext(fs.readFileSync(file,'utf8'),context,{filename:file});
+vm.runInContext(`
+let authMode='app',authEpoch=1,sb=null;
+function taskNotificationSection(){return ''}
+function taskInspectionReturn(){return ''}
+identity={id:'tech-a',role:'manager',email:'test@dales.test',name:'Test User'};
+const r=fresh();r.id='test-record';r.status='Completed';r.v={...r.v,year:'2008',make:'Honda',model:'CR-V',stock:'1234',vin:'JHLRE48508C123456',mileage:'101000',tech:'Test Tech',auction:'SECRET_ACQUISITION',notes:'SECRET_INTERNAL'};
+const check=allItems(r).find(x=>x.text.includes('Measure all four brake'));
+r.answers[check.key]='R';r.notes[check.key]='Worn pads $21.45';
+r.cost={purchase:'98765',fees:'45678',rate:'13579'};
+r.repairs=[{key:check.key,description:'Brake pads replaced $124.50',priority:'Required',parts:'84567',hours:'2',resolution:'Completed'}];
+r.final={decision:'Approved for retail sale',manager:'Test Manager',date:'2026-12-29',mileage:'101002',notes:'SECRET_MANAGEMENT'};
+r.measure.LFinner='5';r.scan.battery='Good';
+records=[r];loaded=true;
+`,context);
+const evaluate=code=>vm.runInContext(code,context);
+const report=evaluate('customerReportMarkup(r)');
+assert(report.includes('Customer vehicle inspection report'));assert(report.includes('Brake pads replaced'));assert(report.includes('Repair completed'));assert(report.includes('Not inspected'));
+for(const excluded of ['SECRET_ACQUISITION','SECRET_MANAGEMENT','SECRET_INTERNAL','98765','45678','13579','84567','$124.50','$21.45','Investment','Labor rate'])assert(!report.includes(excluded),excluded);
+const home=evaluate('home()');assert(home.includes('VIN last 8:'));assert(home.includes('8C123456'));assert(home.includes('Customer report'));assert(home.includes('Handoff to ad'));
+assert(evaluate("portalLookupResults('1234',[r],[]).length")===1);
+assert(evaluate("portalLookupResults('8C123456',[r],[]).length")===1);
+assert(evaluate("portalLookupResults('JHLRE48508C123456',[r],[]).length")===1);
+assert(evaluate("portalLookupResults('LEGACY',[],[{id:'x',vehicle:{stock:'LEGACY'}}]).length")===1);
+assert(evaluate("portalWeek('2026-12-29')")==='2026-12-28');
+assert(evaluate("portalLookupResults('1234',[r],[{inspection_id:r.id,vehicle:{stock:'1234'}}]).length")===1);
+evaluate("portalState.hours={data:{today:27000,week:54000,team:81000,from:'2026-12-28',through:'2026-12-29',open:null}};portalState.value={data:{total:15995.50,count:2}};portalState.weather={data:{periods:[{name:'Today',isDaytime:true,temperature:52,temperatureUnit:'F',shortForecast:'Rain',probabilityOfPrecipitation:{value:80}}]}}");
+const dash=evaluate('portal()');for(const expected of ['Employee dashboard','Select application','My worked hours','15h 00m','$15,995.50','Roseburg, OR 97471','80% precipitation','Vehicle lookup'])assert(dash.includes(expected),expected);
+evaluate("view='home';pending={};");
+(async()=>{
+ await evaluate('handoffToAd(r)');
+ assert.equal(loc.assigned,'/staff/inventory/?inspection=test-record&handoff=1');
+ evaluate("view='inventory';invRecords=[r];invDrafts=[];render=()=>{};globalThis.fetch=async()=>({ok:true,json:async()=>({Results:[{Make:'HONDA',Model:'CR-V',ModelYear:'2008',ErrorCode:'0',FuelTypePrimary:'Gasoline'}]})});persistInventory=async()=>{setInvRow({...structuredClone(invEditing),id:'test-ad',revision:1});return invEditing};loadSaleImages=async()=>{};");
+ await evaluate('invOpenEditor(r,null,{handoff:true})');
+ assert.equal(evaluate('invEditing.id'),'test-ad');assert.equal(evaluate('invEditing.inspection_id'),'test-record');assert.equal(evaluate('invEditing.status'),'draft');assert(evaluate('invEditing.headline').includes('HONDA CR-V'));assert(evaluate('invMessage').includes('Draft saved'));
+ assert(!evaluate('JSON.stringify(invEditing)').includes('98765'));
+ evaluate("invDrafts=[{...invEditing,headline:'Existing ad',photos:['sale.jpg']}];");
+ await evaluate('invOpenEditor(r,invDraftFor(r.id),{handoff:true})');
+ assert.equal(evaluate('invEditing.headline'),'Existing ad');assert.equal(evaluate('invEditing.photos[0]'),'sale.jpg');
+ evaluate("portalState.query='8C123456';portalState.lookup={query:portalState.query,results:portalLookupResults('8C123456',[r],invDrafts)}");
+ assert(evaluate('portalLookupMarkup()').includes('/staff/checkin/?record=test-record'));
+ assert(evaluate('portalLookupMarkup()').includes('/staff/inventory/?ad=test-ad'));
+ console.log('PASS: customer report redacts expense fields and explicit currency; VIN suffix display and lookups; dashboard summaries, ZIP weather, navigation, private ad handoff and reopening preserved ad.');
+})().catch(e=>{console.error(e);process.exitCode=1});

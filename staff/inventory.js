@@ -8,8 +8,74 @@ function vehicleFromInspection(r){return Object.fromEntries(listingKeys.map(k=>[
 function invDraftFor(id){return invDrafts.find(d=>d.inspection_id===id)}
 const invStatus=d=>d?.status==='published'?'Published':d?.status==='sold'?'Sold / deal queued':d?.status==='hidden'?'Hidden':d?'Draft':'Not started';
 function invNotice(){return invMessage?'<div class="info '+(invError?'alert':'')+'" role="status">'+esc(invMessage)+'</div>':''}
-function invSpec(label,key,value,type='text'){return '<div class="field"><label>'+esc(label)+'</label><input type="'+type+'" data-inv-field="vehicle.'+key+'" value="'+esc(value??'')+'" '+(type==='number'?'min="0" step="1"':'')+'></div>'}
-function invText(label,key,value,rows){return '<div class="field wide"><label>'+esc(label)+'</label>'+(rows?'<textarea data-inv-field="'+key+'" rows="'+rows+'">'+esc(value||'')+'</textarea>':'<input data-inv-field="'+key+'" value="'+esc(value||'')+'">')+'</div>'}
+function invSpec(label,key,value,type='text'){return '<div class="field"><label>'+esc(label)+'</label><input type="'+type+'" data-inv-field="vehicle.'+key+'" value="'+esc(value??'')+'" '+(invBusy||invEditing?.status==='sold'?'disabled ':'')+(type==='number'?'min="0" step="1"':'')+'></div>'}
+function invText(label,key,value,rows){return '<div class="field wide"><label>'+esc(label)+'</label>'+(rows?'<textarea data-inv-field="'+key+'" rows="'+rows+'" '+(invBusy||invEditing?.status==='sold'?'disabled':'')+'>'+esc(value||'')+'</textarea>':'<input data-inv-field="'+key+'" value="'+esc(value||'')+'" '+(invBusy||invEditing?.status==='sold'?'disabled':'')+'>')+'</div>'}
+
+/* VIN-backed ad suggestions. Keep private inspection data and unverified claims out of ads. */
+const invClean=value=>{
+ const s=String(value??'').trim();
+ return /^(?:unknown|not (?:applicable|available|provided|reported)|n\/?a|none|null|0|other)$/i.test(s)?'':s;
+};
+const invVinValid=value=>/^[A-HJ-NPR-Z0-9]{17}$/.test(String(value??'').trim().toUpperCase());
+function invDecodedSpecs(d){
+ const clean=invClean, liters=Number(d.DisplacementL), cylinders=Number(d.EngineCylinders);
+ const engine=[Number.isFinite(liters)&&liters>0?liters.toFixed(1)+'L':'',Number.isInteger(cylinders)&&cylinders>0?cylinders+'-cylinder':'',clean(d.EngineModel)].filter(Boolean).join(' ');
+ const drive=clean(d.DriveType), trans=clean(d.TransmissionStyle), fuel=clean(d.FuelTypePrimary), electrification=clean(d.ElectrificationLevel);
+ const power=/plug.in hybrid|PHEV/i.test(electrification)?'Plug-in hybrid':/hybrid|HEV/i.test(electrification)?'Hybrid':/battery electric|BEV/i.test(electrification)||/^electric$/i.test(fuel)?'Electric':fuel;
+ return {year:clean(d.ModelYear),make:clean(d.Make),model:clean(d.Model),trim:clean(d.Trim),engine,
+  drive:/4WD|4x4|four.wheel/i.test(drive)?'4WD':/AWD|all.wheel/i.test(drive)?'AWD':/FWD|front.wheel/i.test(drive)?'FWD':/RWD|rear.wheel/i.test(drive)?'RWD':drive,
+  trans:/CVT|continuously/i.test(trans)?'CVT':/automatic/i.test(trans)?'Automatic':/manual/i.test(trans)?'Manual':trans,power};
+}
+function invFillAdFields(d,decoded={}){
+ const v=d.vehicle, title=[v.year,v.make,v.model,v.trim].map(invClean).filter(Boolean).join(' ');
+ let changed=false;
+ const fill=(key,value)=>{if(!String(d[key]??'').trim()&&value){d[key]=value;changed=true}};
+ if(invClean(v.make)&&invClean(v.model)){
+  fill('headline',title.toUpperCase());
+  fill('description','Check out this '+title+' at Dales Auto Sales in Roseburg, Oregon. Contact us for more information or to schedule a test drive.');
+ }
+ const features=[['Engine',v.engine],['Drivetrain',v.drive],['Transmission',v.trans],['Powertrain',v.power],['Body style',decoded.BodyClass]].map(([label,value])=>[label,invClean(value)]).filter(([,value])=>value).map(([label,value])=>label+': '+value);
+ fill('features',features.join('\n'));
+ return changed;
+}
+async function invPopulateAd(d,{automatic=false}={}){
+ if(!d||d.status==='sold')return;
+ return invRun(async()=>{
+  const v=d.vehicle,vin=String(v.vin??'').trim().toUpperCase();
+  if(!invVinValid(vin)){
+   if(invFillAdFields(d))invDirty=true;
+   invMessage=automatic?'Ad started from available check-in details. Enter a VIN to look up more specifications.':'Enter a valid 17-character VIN to decode. Any available vehicle details have been used to fill blank ad fields.';
+   invError=!automatic;return;
+  }
+  let decoded={};
+  invMessage='Decoding VIN and preparing ad…';render();
+  try{
+   const result=await fetchJSON('https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/'+encodeURIComponent(vin)+'?format=json');
+   if(invEditing!==d||view!=='inventory')return;
+   const data=result.Results?.[0],specs=invDecodedSpecs(data||{});
+   const codes=String(data?.ErrorCode??'').split(',').map(x=>x.trim()).filter(Boolean);
+   if(!specs.make||!specs.model||!specs.year||codes.some(x=>x!=='0'))throw Error('VIN decoder returned an incomplete or flagged match.');
+   const norm=value=>invClean(value).toLowerCase().replace(/[^a-z0-9]/g,'');
+   const conflict=['year','make','model'].some(k=>norm(v[k])&&norm(v[k])!==norm(specs[k]));
+   if(conflict)throw Error('VIN does not match the current year, make or model. Verify vehicle identification before using decoded details.');
+   const differences=[];
+   for(const [key,value] of Object.entries(specs)){
+    if(!value)continue;
+    if(!invClean(v[key])){v[key]=value;invDirty=true}
+    else if(norm(v[key])!==norm(value)&&['trim','drive','trans','power'].includes(key))differences.push(key);
+   }
+   if(v.vin!==vin){v.vin=vin;invDirty=true}
+   decoded=data;
+   invMessage='VIN decoded. Blank ad fields populated; existing text and vehicle details were kept.'+(differences.length?' Review differences in '+differences.join(', ')+'.':' Review specifications before publishing.');
+  }catch(e){
+   if(invEditing!==d||view!=='inventory')return;
+   invMessage=(e.message?.startsWith('VIN')?e.message:'VIN lookup unavailable.')+' Blank ad fields were filled from existing vehicle details where possible. You can edit the ad manually.';
+   invError=true;
+  }
+  if(invFillAdFields(d,decoded))invDirty=true;
+ });
+}
+
 function inventoryPage(){
  if(invEditing)return inventoryEditor();
  const available=invRecords.filter(r=>!invDraftFor(r.id)||invDraftFor(r.id).status!=='sold');
@@ -25,8 +91,8 @@ function inventoryEditor(){
  const d=invEditing,v=d.vehicle,r=invSource(d.inspection_id),legacy=!!d.legacy_source_id,ready=legacy||invReady(r),sold=d.status==='sold',manager=identity?.role==='manager';
  const photoCards=d.photos.map((name,i)=>'<div class="sale-photo-card">'+(invPhotos[name]?'<img src="'+esc(invPhotos[name])+'" alt="Sale photo '+(i+1)+'">':'<div class="sale-photo-placeholder">Sale photo '+(i+1)+'</div>')+'<div class="inline">'+(i===0?'<span class="pill ok">Cover</span>':'')+(!sold?'<button data-inv="cover" data-index="'+i+'" '+(i===0||invBusy?'disabled':'')+'>Set cover</button><button data-inv="photo-remove" data-index="'+i+'" '+(invBusy?'disabled':'')+'>Remove</button>':'')+'</div></div>').join('');
  return header()+'<main class="dash inventory-admin"><div class="heading"><div><button data-inv="back" class="ghost">← Inventory</button><h1>'+esc(listingTitle(v))+'</h1><p class="muted">Stock '+esc(v.stock||'—')+' · '+invStatus(d)+(invDirty?' · Unsaved changes':'')+'</p></div><div class="inline"><span class="pill '+(ready?'ok':'warn')+'">'+(legacy?'Imported existing inventory':ready?'Retail approved':'Not cleared for retail')+'</span>'+(d.status==='published'?'<a class="navlink" href="'+esc(listingUrl(d.id))+'" target="_blank" rel="noopener">Open live page</a>':'')+'</div></div>'+invNotice()+legacySourceCard(d)+
- '<section class="card"><div class="inline between"><h2>Vehicle information</h2>'+(!sold&&r?'<button data-inv="sync-source" '+(invBusy?'disabled':'')+'>Refresh from check-in</button>':'')+'</div><div class="grid three">'+[['Year','year'],['Make','make'],['Model','model'],['Trim','trim'],['Stock #','stock'],['VIN','vin'],['Mileage','mileage'],['Engine','engine'],['Drivetrain','drive'],['Transmission','trans'],['Powertrain','power'],['Exterior color','color']].map(([l,k])=>invSpec(l,k,v[k],k==='mileage'||k==='year'?'number':'text')).join('')+'<div class="field"><label>Advertised asking price ($)</label><input data-inv-field="price" type="number" min="1" step=".01" value="'+esc(d.price??'')+'"></div></div></section>'+
- '<section class="card"><h2>Advertisement</h2><p class="muted">Use your usual Facebook-style headline, confirmed features and description. Do not make claims that have not been verified.</p><div class="grid">'+invText('Headline (optional)','headline',d.headline)+invText('Features — one per line','features',d.features,4)+invText('Description','description',d.description,5)+invText('Guarantee / warranty disclosure (only if actually offered)','guarantee',d.guarantee)+'</div></section>'+
+ '<section class="card"><div class="inline between"><h2>Vehicle information</h2>'+(!sold&&r?'<button data-inv="sync-source" '+(invBusy?'disabled':'')+'>Refresh from check-in</button>':'')+'</div><div class="grid three">'+[['Year','year'],['Make','make'],['Model','model'],['Trim','trim'],['Stock #','stock'],['VIN','vin'],['Mileage','mileage'],['Engine','engine'],['Drivetrain','drive'],['Transmission','trans'],['Powertrain','power'],['Exterior color','color']].map(([l,k])=>invSpec(l,k,v[k],k==='mileage'||k==='year'?'number':'text')).join('')+'<div class="field"><label>Advertised asking price ($)</label><input data-inv-field="price" type="number" min="1" step=".01" value="'+esc(d.price??'')+'" '+(invBusy||sold?'disabled':'')+'></div></div></section>'+
+ '<section class="card"><div class="inline between"><h2>Advertisement</h2>'+(!sold?'<button data-inv="decode-ad" '+(invBusy?'disabled':'')+'>Decode VIN &amp; fill ad</button>':'')+'</div><p class="muted">New ads include available vehicle specifications in your Facebook format. Decode the VIN to fill blank ad fields; existing text is preserved. Verify specifications and add actual options, condition and warranty details manually.</p><div class="grid">'+invText('Headline (optional)','headline',d.headline)+invText('Features — one per line','features',d.features,4)+invText('Description','description',d.description,5)+invText('Guarantee / warranty disclosure (only if actually offered)','guarantee',d.guarantee)+'</div></section>'+
  '<section class="card"><div class="inline between"><h2>New sale photos</h2><span class="pill">'+d.photos.length+' / 40</span></div><p class="muted">Use imported Facebook sale photos or upload newly taken sales photos, not private inspection images. First photo is the cover. Web photos are resized for faster customer browsing.</p>'+(!sold?'<div class="inline"><button class="primary" data-inv="photos" '+(!d.id||invBusy?'disabled':'')+'>Upload sale photos</button><button data-inv="camera" '+(!d.id||invBusy?'disabled':'')+'>Take photo</button>'+(!d.id?'<span class="muted">Save draft first.</span>':'')+'</div><input id="inventoryPhotoFiles" type="file" hidden multiple accept="image/*"><input id="inventoryCamera" type="file" hidden accept="image/*" capture="environment">':'')+(photoCards?'<div class="sale-photo-grid">'+photoCards+'</div>':'<p class="muted">No sale photos yet.</p>')+'</section>'+
  '<section class="card"><div class="inline between"><h2>Facebook ad preview</h2><button data-inv="copy">Copy ad text</button></div><pre class="ad-preview" id="invAdPreview">'+esc(listingAdText(d,d.status==='published'?listingUrl(d.id):''))+'</pre></section>'+
  '<section class="card"><h2>Listing status</h2>'+(sold?'<p class="muted">Sold. The vehicle is off the public website and was transferred to pending deal intake. The advertised price is not the final sale price.</p>':'<p class="muted">Save changes privately, then a manager can publish. New auction vehicles require completed retail approval; legacy imports must be verified against lot availability. Published pages remain unchanged until republished.</p><div class="inline"><button class="primary" data-inv="save" '+(invBusy?'disabled':'')+'>Save draft</button>'+(manager?'<button class="primary" data-inv="publish" '+(!ready||invBusy?'disabled':'')+'>'+(d.status==='published'?'Publish changes':'Publish to website')+'</button>'+(d.status==='published'?'<button data-inv="hide" '+(invBusy?'disabled':'')+'>Unpublish</button>':'')+'<button class="danger" data-inv="sold" '+(!d.id||invBusy?'disabled':'')+'>Mark sold & queue deal</button>':'')+'</div>')+'</section></main>';
@@ -83,12 +149,13 @@ app.addEventListener('change',e=>{if(['inventoryPhotoFiles','inventoryCamera'].i
 app.addEventListener('click',async e=>{
  const b=e.target.closest('[data-inv]');if(!b||!identity||view!=='inventory'||invBusy)return;const a=b.dataset.inv;
  if(a==='refresh'){invMessage='';return loadInventory()}
- if(a==='open'||a==='open-sold'||a==='open-legacy'){const d=a!=='open'?invDrafts.find(x=>x.id===b.dataset.id):invDraftFor(b.dataset.source);const r=invSource(b.dataset.source);invEditing=d?structuredClone(d):{inspection_id:r.id,vehicle:vehicleFromInspection(r),price:null,headline:'',description:'',features:'',guarantee:'',photos:[],status:'draft'};invDirty=false;invMessage='';invPhotos={};render();if(d)await invRun(loadSaleImages);return}
+ if(a==='open'||a==='open-sold'||a==='open-legacy'){const d=a!=='open'?invDrafts.find(x=>x.id===b.dataset.id):invDraftFor(b.dataset.source);const r=invSource(b.dataset.source);invEditing=d?structuredClone(d):{inspection_id:r.id,vehicle:vehicleFromInspection(r),price:null,headline:'',description:'',features:'',guarantee:'',photos:[],status:'draft'};invDirty=false;invMessage='';invPhotos={};render();if(d)await invRun(loadSaleImages);else await invPopulateAd(invEditing,{automatic:true});return}
  if(a==='back'){if(invDirty&&!confirm('Discard unsaved ad changes?'))return;invEditing=null;invDirty=false;invPhotos={};invMessage='';render();return}
  if(!invEditing)return;
  const d=invEditing;
  if(a==='copy'){try{await navigator.clipboard.writeText(listingAdText(d,d.status==='published'?listingUrl(d.id):''));invMessage='Facebook ad copied.';invError=false;render()}catch{invMessage='Select and copy the ad text manually.';invError=true;render()}return}
  if(d.status==='sold')return;
+ if(a==='decode-ad')return invPopulateAd(d);
  if(a==='sync-source'){const r=invSource(d.inspection_id);if(!r)return;if(!confirm('Replace vehicle identification and specifications with the current check-in values? Ad text, price and photos stay unchanged.'))return;const color=d.vehicle.color;d.vehicle=vehicleFromInspection(r);d.vehicle.color=color||d.vehicle.color;invDirty=true;render();return}
  if(a==='photos'||a==='camera'){if(d.id)$('#'+(a==='photos'?'inventoryPhotoFiles':'inventoryCamera')).click();return}
  if(a==='cover'){const i=Number(b.dataset.index);if(i>0&&i<d.photos.length){d.photos.unshift(d.photos.splice(i,1)[0]);invDirty=true;render()}return}

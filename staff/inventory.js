@@ -1,7 +1,7 @@
 /* Private inventory editor — public listing is a separately published snapshot. */
 let invRecords=[],invDrafts=[],invDeals=[],invEditing=null,invDirty=false,invLoading=false,invBusy=false,invMessage='',invError=false,invPhotos={},invLoaded=false,invLinkHandled=false;
 const saleBucket='dales-sale-photos';
-function inventoryReset(){invRecords=[];invDrafts=[];invDeals=[];invEditing=null;invDirty=false;invLoading=false;invBusy=false;invMessage='';invError=false;invPhotos={};invLoaded=false;invLinkHandled=false}
+function inventoryReset(){if(typeof dealReset==='function')dealReset();invRecords=[];invDrafts=[];invDeals=[];invEditing=null;invDirty=false;invLoading=false;invBusy=false;invMessage='';invError=false;invPhotos={};invLoaded=false;invLinkHandled=false}
 function invSource(id){return invRecords.find(r=>r.id===id)}
 function invReady(r){return !!r&&r.status==='Completed'&&r.final?.decision==='Approved for retail sale'}
 function vehicleFromInspection(r){return Object.fromEntries(listingKeys.map(k=>[k,String(r.v?.[k]??'')]))}
@@ -217,4 +217,5 @@ function legacySourceCard(d){
  if(!d.legacy_source_id)return '';
  return '<section class="card"><h2>Original Facebook advertisement</h2><p class="muted">Imported '+esc(d.legacy_source_date||'')+' post; missing details are left blank. This is an existing stock import, not an inspection report. Check that pricing, availability, mileage and any previous warranty claims are still correct.</p><div class="inline">'+(d.legacy_photo_ids||[]).map((id,i)=>/^[0-9]+$/.test(id)?'<a class="navlink" target="_blank" rel="noopener" href="https://www.facebook.com/photo/?fbid='+esc(id)+'&amp;set=pcb.'+esc(d.legacy_source_id)+'">Original photo '+(i+1)+'</a>':'').join('')+'</div></section>';
 }
+
 

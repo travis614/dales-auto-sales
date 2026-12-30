@@ -44,7 +44,9 @@
     const lien=d.financing==='in-house'?{...dealer,phone:d.dealerPhone}:d.financing==='outside'?d.lienholder:null;
     if(lien){t('13 Name',lien.name);t('14 Address',lien.address);const [ac,num]=phone(lien.phone);t('14 Area Code',ac);t('14 Phone #',num);}
     t('19 Company',d.insuranceCompany);t('19 Policy #',d.insurancePolicy);
-    const [ac,num]=phone(d.owner.phone);t('20 Area Code',ac);t('20 Phone #',num);t('Email_Address',d.owner.email);
+    const [ac,num]=phone(d.owner.phone);t('20 Area Code',ac);t('20 Phone #',num);
+    // Email_Address is part of the voluntary military benefit request on page 2,
+    // not general contact information. Never populate it from customer email.
     // No signatures, odometer certification, VIN inspection initials, or DMV fee boxes.
     // Keep editable AcroForm fields and avoid embedding any customer data in URLs.
     const names=pdf.catalog.get(pdfLib.PDFName.of('Names'));

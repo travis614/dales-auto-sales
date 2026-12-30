@@ -117,6 +117,7 @@ async function saveConflictCopy(){
  for(const [id,p] of affected){let copy=clone(p.record);copy.id=crypto.randomUUID();copy.created=new Date().toISOString();copy.status='Draft';copy.v.notes=[copy.v.notes,'Recovered conflicting edit of inspection '+id].filter(Boolean).join('\n');delete pending[id];records=records.filter(x=>x.id!==id);records.push(copy);queue(copy);if(current?.id===id)current=copy}
  savePending();render();await flushPending();if(view==='home')refreshCloud()
 }
+function canUsePersonalClock(who=identity){return !!who&&who.position!=='salary'}
 function canManageTime(who=identity){return who?.role==='manager'||who?.accessRole==='time_manager'}
 function staffRoleLabel(who=identity){return who?.accessRole==='time_manager'?'Time Clock Manager':who?.role==='manager'?'Full Manager':'Employee'}
 function authDisplay(){return identity?'<span class="auth-info">'+esc(identity.email||'Authorized staff')+' · '+esc(staffRoleLabel())+'</span><a class="navlink" href="/staff/profile/">My profile</a>'+(identity.role==='manager'?'<a class="navlink" href="/staff/management/">Management</a>':'')+'<button data-auth="logout">Sign out</button>':'';}
@@ -173,8 +174,8 @@ function portal(){
  {name:'Vehicle check-in',desc:'Vehicle acquisition, model-specific inspections, reconditioning estimates, technician assignments and reports.',icon:'clipboard',href:'/staff/checkin/',status:'Available'},
  {name:'Assigned tasks',desc:'View your assigned inspections and repairs.',icon:'clipboard',href:'/staff/tasks/',status:'Available'},
  ...(identity?.role==='manager'?[{name:'Assign tasks',desc:'Allocate work and manage technician assignments.',icon:'clipboard',href:'/staff/tasks/assign/',status:'Available'},{name:'Assignment tracking',desc:'Track technician workload, progress and assignment history.',icon:'clipboard',href:'/staff/tasks/tracking/',status:'Available'}]:[]),
- {name:'Time clock',desc:'Clock in, clock out and view your time records.',icon:'clock',href:'/staff/timeclock/',status:'Available'},
- ...(canManageTime()?[{name:'Time clock management',desc:'Review employee time, correct missed punches and export hours.',icon:'clock',href:'/staff/timeclock/management/',status:'Available'}]:[]),
+ ...(canUsePersonalClock()?[{name:'Time clock',desc:'Clock in, clock out and view your time records.',icon:'clock',href:'/staff/timeclock/',status:'Available'}]:[]),
+ ...(canManageTime()?[{name:canUsePersonalClock()?'Time clock management':'Employee punches',desc:'Review employee time, correct missed punches and export hours.',icon:'clock',href:'/staff/timeclock/management/',status:'Available'}]:[]),
  {name:'Service information',desc:'Central access to repair procedures, specifications and technical resources.',icon:'book',status:'Planned'},
  {name:'Inventory',desc:'Prepare vehicle ads, upload sale photos and publish customer listings.',icon:'car',href:'/staff/inventory/',status:'Available'},
  ...(identity?.role==='manager'?[{name:'Deal management',desc:'Sold-vehicle handoffs and pending deal intake.',icon:'clipboard',href:'/staff/deals/',status:'Intake available'}]:[]),

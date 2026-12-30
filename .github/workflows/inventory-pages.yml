@@ -1,0 +1,47 @@
+name: Publish Dales inventory and sitemap
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test public inventory build
+        run: node --test tests/inventory-seo.test.mjs
+      - name: Prepare existing site
+        run: |
+          mkdir -p _site
+          cp -R index.html logo.png CNAME robots.txt sitemap.xml inventory staff checkin _site/
+          touch _site/.nojekyll
+      - name: Build public vehicle pages and sitemap
+        env:
+          DALES_MERCHANT_STORE_CODE: ${{ vars.DALES_MERCHANT_STORE_CODE }}
+        run: node scripts/build-inventory.mjs _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4

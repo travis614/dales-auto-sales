@@ -1,4 +1,4 @@
-// Manager-authenticated read-only ARI access.
+// Authorized staff read-only ARI access; historical records remain manager-only.
 // ARI_API_KEY stays in the Supabase runtime; only explicitly selected fields are returned.
 const origins = new Set(["https://dealsatdales.com", "https://www.dealsatdales.com"]);
 const safeCode = (x: unknown): string =>
@@ -7,7 +7,7 @@ const allowedName = (x: unknown): x is string =>
   typeof x === "string" && /^[a-zA-Z][a-zA-Z0-9_.:-]{0,99}$/.test(x);
 const timeout = () => AbortSignal.timeout(8500);
 
-async function authorize(req: Request): Promise<number> {
+async function authorize(req: Request): Promise<number | "manager" | "technician"> {
   const token = req.headers.get("authorization");
   if (!token || !/^Bearer [\w.-]+$/i.test(token)) return 401;
   const base = Deno.env.get("SUPABASE_URL");
@@ -23,7 +23,8 @@ async function authorize(req: Request): Promise<number> {
       method: "POST", headers, body: "{}", signal: timeout(), redirect: "error"
     });
     if (!role.ok) return role.status === 401 || role.status === 403 ? 403 : 503;
-    return await role.json() === "manager" ? 200 : 403;
+    const staffRole=await role.json();
+    return staffRole==="manager"||staffRole==="technician"?staffRole:403;
   } catch { return 503; }
 }
 
@@ -131,7 +132,11 @@ function listPage(result: any, map: (v:any)=>any, filter: (v:any)=>boolean = ()=
   return {rows:valid.filter(filter).slice(0,50).map(map),
     total:scalar(d.total),nextCursor:plain(d.nextCursor,8192),limited:valid.length>50 || (Array.isArray(d.warnings)&&d.warnings.length>0)};
 }
-async function readAction(key: string, body: any) {
+function closedStatus(v: any) {
+  const status=String(v?.status||"").trim().toLowerCase().replace(/[_-]+/g," ").replace(/\s+/g," ");
+  return v?.archived===true||/^(?:(?:job(?: card)?|work|appointment|service) )?(?:complete|completed|closed|canceled|cancelled|void|voided|finished|done|delivered|no show)$/.test(status);
+}
+async function readAction(key: string, body: any, manager: boolean) {
   const cursor = body.cursor;
   if(cursor!=null&&(typeof cursor!=="string"||cursor.length>8192))return invalid("invalid_cursor");
   if(body.action==="vehicles") {
@@ -145,7 +150,17 @@ async function readAction(key: string, body: any) {
   if(typeof resource!=="string"||!resources.has(resource))return invalid("invalid_resource");
   if(body.action==="items") {
     if(resource==="appointments"||!idOK(body.id))return invalid("invalid_document");
-    const r=await readARI(key,"/v1/"+resource+"/"+encodeURIComponent(body.id)+"/items");
+    const route="/v1/"+resource+"/"+encodeURIComponent(body.id);
+    if(!manager){
+      // Authenticate the selected card against the live record before returning its items.
+      const card=await readARI(key,route);
+      if(card.error)return card;
+      const d=card.data?.data;
+      const recon=String(d?.customer?.name||"").trim().toLowerCase()==="recon presale";
+      if(!d||d.id!==body.id||d.deleted===true||d.archived===true||(closedStatus(d)&&!recon))
+        return {error:true,status:403,code:"staff_record_unavailable"};
+    }
+    const r=await readARI(key,route+"/items");
     if(r.error)return r;
     const d=r.data?.data;
     if(!d||!Array.isArray(d.parts)||!Array.isArray(d.labor))return {error:true,status:502,code:"invalid_response"};
@@ -177,11 +192,22 @@ async function readAction(key: string, body: any) {
   }
   if(cursor)p.cursor=cursor;
   const map=resource==="appointments"?appointmentRow:documentRow;
-  return listPage(await readARI(key,"/v1/"+resource,p),map,v=>{
+  const page=listPage(await readARI(key,"/v1/"+resource,p),map,v=>{
     if(scope==="vehicle")return (resource==="appointments"?v.vehicleId:v.vehicle?.id)===p.vehicleId;
-    if(scope==="recon")return (resource==="appointments"?v.customerId:v.customer?.id)===p.customerId;
+    if(scope==="recon")return (resource==="appointments"?v.customerId:v.customer?.id)===p.customerId&&v.archived!==true;
+    // Do not send closed shop cards or out-of-window appointments to employees,
+    // even if a cursor is replayed with a different filter.
+    if(!manager&&scope==="shop"){
+      if(closedStatus(v))return false;
+      if(resource==="appointments"){
+        const start=Date.parse(v.startDate);
+        return Number.isFinite(start)&&start>=Date.parse(p.startDateFrom)&&start<=Date.parse(p.startDateTo);
+      }
+    }
     return true;
   });
+  if(!manager&&!page.error&&scope==="shop")page.total=null;
+  return page;
 }
 
 Deno.serve(async (req: Request) => {
@@ -197,15 +223,23 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers });
   if (req.method !== "POST") return reply({ error: "POST required" }, 405);
   const authorized = await authorize(req);
-  if (authorized !== 200) return reply({ error: authorized === 403 ? "Manager access required" : authorized === 401 ? "Sign in required" : "Authentication unavailable" }, authorized);
+  if (typeof authorized==="number") return reply({ error: authorized === 403 ? "Active staff access required" : authorized === 401 ? "Sign in required" : "Authentication unavailable" }, authorized);
+  const manager=authorized==="manager";
   const raw = await req.text();
   if (raw.length > 12000) return reply({ error: "Request too large" }, 413);
   let body: any;
   try { body = JSON.parse(raw); } catch { return reply({ error: "Invalid request" }, 400); }
   if (!["status","vehicles","list","items"].includes(body?.action)) return reply({ error: "Unsupported action" }, 400);
+  // Only managers may query historical VINs, invoices, estimates or diagnostics.
+  // Other active employees have the three operational dashboard views and Job Card details.
+  if(!manager){
+    const listAllowed=body.action==="list"&&((body.scope==="shop"&&["job-cards","appointments"].includes(body.resource))||(body.scope==="recon"&&body.resource==="job-cards"));
+    const itemsAllowed=body.action==="items"&&body.resource==="job-cards";
+    if(!listAllowed&&!itemsAllowed)return reply({error:"Manager access required"},403);
+  }
   const key = Deno.env.get("ARI_API_KEY")?.trim();
   if (!key) return reply({ configured: false, connected: false, checkedAt: new Date().toISOString(), ...(body.action!=="status"?{error:true,code:"not_configured"}:{}) });
-  if(body.action!=="status")return reply(await readAction(key,body));
+  if(body.action!=="status")return reply(await readAction(key,body,manager));
   const cap = await probe(key, "/v1/capabilities");
   const results: Record<string, Record<string, unknown>> = { capabilities: cap };
   // If this is a scoped key, capability discovery is the appropriate read-only check.

@@ -253,8 +253,130 @@ app.addEventListener('click',e=>{
  if(b.hasAttribute('data-ari-close')){a.detailSeq++;a.detail=null;a.detailBusy=false;portalAriReadMount()}
 });
 
+
+/* Appointment alerts: independent of dashboard navigation and form rendering. */
+const appointmentAlertInterval=60000;
+const appointmentAlertZone='America/Los_Angeles';
+let appointmentAlertState={user:null,seen:new Set(),pending:new Set(),rows:[],ready:false,busy:false,error:false,lastCheck:0};
+function appointmentAlertStorageKey(user){return 'dales-ari-appointment-alerts-v1-'+user}
+function appointmentAlertReset(clear=false){
+ const user=appointmentAlertState.user;
+ if(clear&&user){try{sessionStorage.removeItem(appointmentAlertStorageKey(user))}catch{}}
+ appointmentAlertState={user:null,seen:new Set(),pending:new Set(),rows:[],ready:false,busy:false,error:false,lastCheck:0};
+}
+function appointmentAlertSave(s){
+ try{sessionStorage.setItem(appointmentAlertStorageKey(s.user),JSON.stringify({seen:[...s.seen].slice(-2000),pending:[...s.pending],hasNew:!!s.hasNew,saved:Date.now()}))}catch{}
+}
+function appointmentAlertInit(user){
+ if(appointmentAlertState.user===user)return appointmentAlertState;
+ appointmentAlertReset();const s=appointmentAlertState;s.user=user;
+ try{
+  const saved=JSON.parse(sessionStorage.getItem(appointmentAlertStorageKey(user))||'null');
+  if(saved&&Array.isArray(saved.seen)&&Array.isArray(saved.pending)&&Date.now()-saved.saved<86400000){
+   s.seen=new Set(saved.seen.filter(x=>typeof x==='string'));s.pending=new Set(saved.pending.filter(x=>typeof x==='string'));s.restored=true;s.hasNew=!!saved.hasNew;
+  }
+ }catch{}
+ return s;
+}
+function appointmentAlertDay(value){
+ const d=new Date(value);if(!Number.isFinite(d.getTime()))return '';
+ const parts=new Intl.DateTimeFormat('en-US',{timeZone:appointmentAlertZone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(d);
+ const get=t=>parts.find(p=>p.type===t)?.value;
+ return get('year')+'-'+get('month')+'-'+get('day');
+}
+function appointmentAlertTomorrow(now){
+ const d=new Date(appointmentAlertDay(now)+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10);
+}
+function appointmentAlertKey(v){return String(v.id)+'|'+Date.parse(v.start)}
+function appointmentAlertUpcoming(rows,now=Date.now()){
+ const end=now+7*86400000;
+ const unique=new Map();
+ for(const v of rows){
+  const time=Date.parse(v?.start);
+  if(!v?.id||!Number.isFinite(time)||time<now||time>end||portalAriClosed(v))continue;
+  unique.set(appointmentAlertKey(v),v);
+ }
+ return [...unique.values()].sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
+}
+function appointmentAlertNear(rows,now=Date.now()){return rows.filter(v=>appointmentAlertDay(v.start)<=appointmentAlertTomorrow(now))}
+function appointmentAlertApply(s,rows,now=Date.now()){
+ const upcoming=appointmentAlertUpcoming(rows,now);
+ const keys=new Set(upcoming.map(appointmentAlertKey));
+ s.pending=new Set([...s.pending].filter(k=>keys.has(k)));
+ const first=!s.ready&&!s.restored;
+ for(const v of upcoming){
+  const key=appointmentAlertKey(v);
+  if(!s.seen.has(key)&&(!first||appointmentAlertDay(v.start)<=appointmentAlertTomorrow(now))){s.pending.add(key);if(!first)s.hasNew=true}
+  s.seen.add(key);
+ }
+ // Keep a bounded record of previously notified IDs, including canceled and rescheduled appointments.
+ s.seen=new Set([...s.seen].slice(-2000));s.rows=upcoming;s.ready=true;s.error=false;
+}
+function appointmentAlertRows(now=Date.now()){
+ return appointmentAlertUpcoming(appointmentAlertState.rows,now).filter(v=>appointmentAlertState.pending.has(appointmentAlertKey(v)));
+}
+function appointmentAlertMarkup(now=Date.now()){
+ const rows=appointmentAlertRows(now);if(!rows.length)return '';
+ const newOnly=appointmentAlertState.hasNew;
+ return '<div class="appointment-alert-head"><h2>'+ (newOnly?'New upcoming appointments':'Upcoming appointments') +'</h2><span class="pill warn">'+rows.length+'</span></div>'+
+ '<div class="appointment-alert-list">'+rows.map(v=>{
+  const soon=Date.parse(v.start)-now<=3600000;
+  return '<div class="appointment-alert-row'+(soon?' appointment-alert-soon':'')+'"><strong>'+esc(portalAriDate(v.start,true))+(soon?' · Within 1 hour':'')+'</strong><p>'+esc([v.vehicle,v.customer].filter(Boolean).join(' · ')||'Appointment')+'</p>'+(v.details?'<p class="muted">'+esc(v.details)+'</p>':'')+'</div>';
+ }).join('')+'</div><div class="inline appointment-alert-actions"><button class="ghost" type="button" data-appointment-dismiss>Dismiss</button><button class="primary" type="button" data-appointment-view>View appointments</button></div>';
+}
+function appointmentAlertSection(){
+ const html=portalAriStaff()?appointmentAlertMarkup():'';
+ return '<section id="appointmentAlerts" class="appointment-alert" aria-label="Appointment notifications" aria-live="polite" '+(!html?'hidden':'')+'>'+html+'</section>';
+}
+function appointmentAlertCountMarkup(){
+ const s=appointmentAlertState;
+ if(!s.ready)return '<span class="muted">'+(s.error?'Unable to check appointments.':'Checking appointments…')+'</span>';
+ const count=appointmentAlertNear(appointmentAlertUpcoming(s.rows)).length;
+ return '<strong>'+count+'</strong> <span class="muted">through tomorrow'+(s.error?' · Last known count':'')+'</span>';
+}
+function appointmentAlertMount(){
+ const el=$('#appointmentAlerts'),html=portalAriStaff()?appointmentAlertMarkup():'';
+ if(el){if(el.innerHTML!==html)el.innerHTML=html;el.hidden=!html}
+ const count=$('#appointmentAlertCount');if(count)count.innerHTML=appointmentAlertCountMarkup();
+}
+async function appointmentAlertLoad(force=false){
+ if(authMode!=='app'||!portalAriStaff()||!identity?.id||!sb)return;
+ const s=appointmentAlertInit(identity.id),epoch=authEpoch;
+ if(s.busy||(!force&&Date.now()-s.lastCheck<appointmentAlertInterval))return;
+ s.busy=true;s.lastCheck=Date.now();
+ const active=()=>appointmentAlertState===s&&authEpoch===epoch&&authMode==='app'&&identity?.id===s.user&&portalAriStaff();
+ try{
+  let cursor=null;const seenCursors=new Set(),rows=[];
+  for(let page=0;page<30;page++){
+   const data=await portalAriRequest({action:'list',scope:'shop',resource:'appointments',...(cursor?{cursor}:{})});
+   if(!active())return;
+   if(data.error||!Array.isArray(data.rows)||data.limited)throw Error('Incomplete appointment response');
+   rows.push(...data.rows);
+   if(!data.nextCursor){appointmentAlertApply(s,rows);appointmentAlertSave(s);return}
+   if(seenCursors.has(data.nextCursor))throw Error('Repeated appointment cursor');
+   seenCursors.add(data.nextCursor);cursor=data.nextCursor;
+  }
+  throw Error('Appointment response too large');
+ }catch{if(active())s.error=true}
+ finally{if(active()){s.busy=false;appointmentAlertMount()}}
+}
+function appointmentAlertOpen(){
+ const s=appointmentAlertState;s.pending.clear();s.hasNew=false;if(s.user)appointmentAlertSave(s);appointmentAlertMount();
+ if(view!=='portal'){location.assign('/staff/?appointments=1');return}
+ void portalAriSelectScope('appointments');$('#portalAriReadSection')?.scrollIntoView({block:'start'});
+}
+app.addEventListener('click',e=>{
+ if(e.target.closest('[data-appointment-dismiss]')){
+  const s=appointmentAlertState;s.pending.clear();s.hasNew=false;if(s.user)appointmentAlertSave(s);appointmentAlertMount();
+ }else if(e.target.closest('[data-appointment-view]'))appointmentAlertOpen();
+});
+window.addEventListener('focus',()=>void appointmentAlertLoad());
+window.addEventListener('online',()=>void appointmentAlertLoad(true));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)void appointmentAlertLoad()});
+setInterval(()=>{if(!document.hidden)void appointmentAlertLoad()},appointmentAlertInterval);
+
 function portalDashboardMarkup(modules){
- return '<main class="portal-main portal-dashboard"><div class="portal-heading"><div><h1>Employee dashboard</h1><p class="muted">Welcome, '+esc(identity?.name||identity?.email||'Dales staff')+'.</p></div><form id="portalAppForm" class="portal-app-select"><label for="portalAppSelect">Applications</label><div class="inline"><select id="portalAppSelect" required><option value="">Select application</option>'+modules.map(m=>'<option value="'+esc(m.href)+'" '+(portalState.application===m.href?'selected':'')+'>'+esc(m.name)+'</option>').join('')+'</select><button class="primary" type="submit">Open</button></div></form></div><section class="card portal-lookup"><h2>Vehicle lookup</h2><form id="portalSearchForm" class="portal-search"><label class="sr-only" for="portalQuery">Stock number or VIN</label><input id="portalQuery" value="'+esc(portalState.query)+'" placeholder="Stock number, VIN, or last 8 of VIN" autocomplete="off" autocapitalize="characters" required><button class="primary" type="submit" '+(portalState.searching?'disabled':'')+'>Search</button></form><div id="portalLookup">'+portalLookupMarkup()+'</div></section><div class="portal-summary-head"><h2>At a glance</h2><button class="ghost" data-portal-refresh '+(portalState.loading?'disabled':'')+'>'+(portalState.loading?'Refreshing…':'Refresh dashboard')+'</button></div><div class="portal-summary-grid"><section class="card portal-metric"><div class="inline between"><h2>My worked hours</h2><a href="/staff/timeclock/">Time clock</a></div><div id="portalHours">'+portalHoursMarkup()+'</div></section><section class="card portal-metric"><div class="inline between"><h2>Advertised inventory value</h2><a href="/staff/inventory/">Inventory</a></div><div id="portalValue">'+portalValueMarkup()+'</div></section></div><section class="card portal-weather"><div class="inline between"><div><h2>Weather forecast</h2><p class="muted">Roseburg, OR 97471</p></div><a href="'+esc(portalForecastLink)+'" target="_blank" rel="noopener">Full forecast</a></div><div id="portalWeather">'+portalWeatherMarkup()+'</div></section>'+(portalAriStaff()?'<section class="card" id="portalAriReadSection"><div class="inline between"><h2>ARI repair records</h2><span class="muted">Read-only</span></div><div id="portalAriRead">'+portalAriReadMarkup()+'</div></section>':'')+'</main>';
+ return '<main class="portal-main portal-dashboard"><div class="portal-heading"><div><h1>Employee dashboard</h1><p class="muted">Welcome, '+esc(identity?.name||identity?.email||'Dales staff')+'.</p></div><form id="portalAppForm" class="portal-app-select"><label for="portalAppSelect">Applications</label><div class="inline"><select id="portalAppSelect" required><option value="">Select application</option>'+modules.map(m=>'<option value="'+esc(m.href)+'" '+(portalState.application===m.href?'selected':'')+'>'+esc(m.name)+'</option>').join('')+'</select><button class="primary" type="submit">Open</button></div></form></div><section class="card portal-lookup"><h2>Vehicle lookup</h2><form id="portalSearchForm" class="portal-search"><label class="sr-only" for="portalQuery">Stock number or VIN</label><input id="portalQuery" value="'+esc(portalState.query)+'" placeholder="Stock number, VIN, or last 8 of VIN" autocomplete="off" autocapitalize="characters" required><button class="primary" type="submit" '+(portalState.searching?'disabled':'')+'>Search</button></form><div id="portalLookup">'+portalLookupMarkup()+'</div></section><div class="portal-summary-head"><h2>At a glance</h2><button class="ghost" data-portal-refresh '+(portalState.loading?'disabled':'')+'>'+(portalState.loading?'Refreshing…':'Refresh dashboard')+'</button></div><div class="portal-summary-grid">'+(portalAriStaff()?'<section class="card portal-metric"><div class="inline between"><h2>Upcoming appointments</h2><button class="ghost" type="button" data-appointment-view>View</button></div><div id="appointmentAlertCount">'+appointmentAlertCountMarkup()+'</div></section>':'')+'<section class="card portal-metric"><div class="inline between"><h2>My worked hours</h2><a href="/staff/timeclock/">Time clock</a></div><div id="portalHours">'+portalHoursMarkup()+'</div></section><section class="card portal-metric"><div class="inline between"><h2>Advertised inventory value</h2><a href="/staff/inventory/">Inventory</a></div><div id="portalValue">'+portalValueMarkup()+'</div></section></div><section class="card portal-weather"><div class="inline between"><div><h2>Weather forecast</h2><p class="muted">Roseburg, OR 97471</p></div><a href="'+esc(portalForecastLink)+'" target="_blank" rel="noopener">Full forecast</a></div><div id="portalWeather">'+portalWeatherMarkup()+'</div></section>'+(portalAriStaff()?'<section class="card" id="portalAriReadSection"><div class="inline between"><h2>ARI repair records</h2><span class="muted">Read-only</span></div><div id="portalAriRead">'+portalAriReadMarkup()+'</div></section>':'')+'</main>';
 }
 function portalMount(){
  if(view!=='portal')return;

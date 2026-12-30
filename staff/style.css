@@ -231,3 +231,8 @@
 .ari-detail h3{margin:0}
 #portalAriRead .portal-search{margin:12px 0}
 @media(max-width:600px){.ari-record{flex-wrap:wrap;gap:8px}.ari-record-actions{width:100%;flex-direction:row;justify-content:space-between;align-items:center}.ari-tabs button{flex:1 1 auto}.ari-record button{min-height:40px}}
+
+/* Small, non-modal ARI notification; never interrupts an active form or printout. */
+.appointment-alert{position:fixed;top:92px;right:18px;width:min(420px,calc(100vw - 24px));max-height:calc(100dvh - 110px);overflow:auto;z-index:50;border:1px solid #d9c58a;border-left:5px solid #bb861d;border-radius:12px;background:#fff;padding:16px;box-shadow:0 8px 26px #15283d35}
+.appointment-alert[hidden]{display:none!important}.appointment-alert-head{display:flex;justify-content:space-between;align-items:center;gap:8px}.appointment-alert-head h2{font-size:1.17rem}.appointment-alert-list{margin:10px 0;display:grid;gap:7px}.appointment-alert-row{padding:8px 10px;border:1px solid var(--line);border-radius:7px;overflow-wrap:anywhere}.appointment-alert-row p{font-size:.92rem}.appointment-alert-soon{border-color:#ddaa48;background:#fff4d9}.appointment-alert-actions{justify-content:flex-end}.appointment-alert-actions button{flex:0 1 auto}#appointmentAlertCount strong{font-size:1.75rem}
+@media(max-width:550px){.appointment-alert{top:auto;bottom:12px;right:12px;max-height:65dvh}}@media print{.appointment-alert{display:none!important}}

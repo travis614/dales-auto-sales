@@ -26,19 +26,8 @@ jobs:
       - name: Prepare existing site
         run: |
           mkdir -p _site
-          cp -R index.html logo.png CNAME robots.txt sitemap.xml inventory staff checkin _site/
+          cp -R index.html logo.png favicon.png CNAME robots.txt sitemap.xml inventory staff checkin _site/
           touch _site/.nojekyll
-      - name: Generate square Dales search favicon
-        run: |
-          if command -v magick >/dev/null 2>&1; then
-            magick logo.png -alpha on -trim +repage -resize 88x88 -background none -gravity center -extent 96x96 -strip PNG32:_site/favicon.png
-          elif command -v convert >/dev/null 2>&1; then
-            convert logo.png -alpha on -trim +repage -resize 88x88 -background none -gravity center -extent 96x96 -strip PNG32:_site/favicon.png
-          else
-            echo "ImageMagick not found" >&2
-            exit 1
-          fi
-          file _site/favicon.png
       - name: Build public vehicle pages and sitemap
         env:
           DALES_MERCHANT_STORE_CODE: ${{ vars.DALES_MERCHANT_STORE_CODE }}

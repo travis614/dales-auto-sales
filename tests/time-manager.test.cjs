@@ -1,0 +1,17 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const app={addEventListener(){},innerHTML:''},doc={querySelector(s){return s==='#app'?app:s==='#print'?{innerHTML:''}:null},querySelectorAll(){return []},addEventListener(){}},loc={pathname:'/staff/',search:'',href:'https://dealsatdales.com/staff/',origin:'https://dealsatdales.com'};
+const ctx=vm.createContext({console,URL,URLSearchParams,structuredClone,Date,Intl,Math,Promise,crypto,window:{addEventListener(){},DALES_CONFIG:{}},document:doc,location:loc,history:{replaceState(){}},navigator:{},setTimeout,clearTimeout,setInterval(){},alert(){},confirm(){return true},app,sessionStorage:{getItem(){return null},setItem(){}},localStorage:{getItem(){return null},setItem(){}},AbortSignal});
+for(const file of ['staff/app.js','inventory/format.js','staff/timeclock.js','staff/inventory.js','staff/dashboard.js','staff/staff-admin.js'])vm.runInContext(fs.readFileSync(file,'utf8'),ctx,{filename:file});
+const run=s=>vm.runInContext(s,ctx);
+run("let authMode='app',authEpoch=1,sb=null;function taskNotificationSection(){return ''}function taskInspectionReturn(){return ''}identity={id:'test',role:'technician',accessRole:'time_manager',name:'Example staff',email:'test@example.invalid'};view='portal'");
+assert.equal(run('canManageTime()'),true);
+assert.match(run('portal()'),/Employee punches/);
+assert.match(run('portal()'),/My time clock/);
+assert.doesNotMatch(run('portal()'),/Add staff member/);
+assert.doesNotMatch(run('authDisplay()'),/\/staff\/management\//);
+assert.match(run('managementPage()'),/Management access required/);
+run("view='timeadmin'");assert.equal(run('timeManager()'),true);
+run("identity.accessRole='technician'");assert.equal(run('timeManager()'),false);
+run("identity.role='manager';identity.accessRole='manager'");assert.equal(run('timeManager()'),true);
+assert.match(run('managementPage()'),/Time Clock Manager/);
+console.log('PASS: restricted time manager home, links, staff administration denial, and existing roles');

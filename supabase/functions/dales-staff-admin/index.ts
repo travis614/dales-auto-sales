@@ -5,7 +5,7 @@ const url = Deno.env.get("SUPABASE_URL");
 const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const admin = url && key ? createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}}) : null;
 const staffRedirect = "https://dealsatdales.com/staff/";
-const roles = new Set(["manager","technician"]);
+const roles = new Set(["manager","technician","time_manager"]);
 const errorText = (e: unknown) => e && typeof e === "object" && "message" in e ? String(e.message).slice(0,250) : "Operation failed";
 
 Deno.serve(async (req) => {

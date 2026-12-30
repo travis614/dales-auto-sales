@@ -219,3 +219,15 @@
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 @media(max-width:700px){.portal-heading{align-items:stretch;flex-direction:column;gap:14px}.portal-app-select{width:100%}.portal-summary-grid{grid-template-columns:1fr;gap:0}.portal-heading h1{font-size:1.7rem}.portal-forecast{grid-template-columns:repeat(2,minmax(0,1fr))}.portal-lookup-result .inline{width:100%}.portal-lookup-result a{flex:1;text-align:center}.portal-summary-head h2{font-size:1.15rem}}
 @media print{#print .reportgrid .reportnote{overflow-wrap:anywhere}.reportsection h2{break-after:avoid}}
+
+/* ARI records: fit narrow shop tablets and phones without horizontal scrolling. */
+.ari-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.ari-tabs button{flex:0 1 auto;min-height:40px}
+.ari-record{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.ari-record p{margin:4px 0;font-size:.9rem}
+.ari-record-actions{display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex-shrink:0}
+.ari-record .ari-status{font-size:.9rem;font-weight:650}
+.ari-detail{margin-top:16px;padding:12px;border:1px solid var(--line);border-radius:8px}
+.ari-detail h3{margin:0}
+#portalAriRead .portal-search{margin:12px 0}
+@media(max-width:600px){.ari-record{flex-wrap:wrap;gap:8px}.ari-record-actions{width:100%;flex-direction:row;justify-content:space-between;align-items:center}.ari-tabs button{flex:1 1 auto}.ari-record button{min-height:40px}}

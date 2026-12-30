@@ -9,3 +9,23 @@ test('manager deal editor opens and saves private draft; non-manager sees no edi
  vm.runInContext('dealReset()',c);await vm.runInContext('dealOpen("fictional")',c);assert.match(app.innerHTML,/Fictional Customer/);
  vm.runInContext('identity={role:"technician"};render()',c);assert.doesNotMatch(app.innerHTML,/data-deal-field/);
 });
+
+test('required red markers follow paperwork choices without blocking drafts',()=>{
+ const mark={hidden:true,title:''},attrs={};
+ const field={dataset:{dealField:'mpg'},closest(){return {querySelector(){return mark}}},setAttribute(k,v){attrs[k]=v},removeAttribute(k){delete attrs[k]}};
+ const c=vm.createContext({app:{addEventListener(){},querySelectorAll(){return [field]}},window:{addEventListener(){}},Intl,Date,esc:v=>String(v??'')});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../staff/deal-manager.js'),'utf8'),c);
+ const evaluate=s=>vm.runInContext(s,c);
+ evaluate("dealPayload=dealDefaults({vehicle:{},advertised_price:5000});dealPayload.registration='new-plates';dealPayload.fuel='gas';dealPayload.mpg=20;dealPayload.titleOrigin='oregon';dealPayload.reconstructed='false'");
+ assert.ok(evaluate("dealRequirement('owner.name')"));
+ assert.equal(evaluate("dealRequirement('owner.email')"),'');
+ assert.match(evaluate("dealField('Owner','owner.name')"),/aria-required="true"/);
+ assert.match(evaluate("dealField('Email','owner.email')"),/ hidden>/);
+ evaluate('dealRefreshRequired()');assert.equal(mark.hidden,false);assert.equal(attrs['aria-required'],'true');
+ evaluate("dealPayload.fuel='electric';dealRefreshRequired()");assert.equal(mark.hidden,true);assert.equal(attrs['aria-required'],undefined);
+ assert.ok(evaluate("dealRequirement('orego')"));
+ evaluate("dealPayload.titleOrigin='out-of-state'");assert.ok(evaluate("dealRequirement('vinFee')"));
+ evaluate("dealPayload.financing='in-house'");assert.ok(evaluate("dealRequirement('apr')"));assert.ok(evaluate("dealRequirement('firstDue')"));
+ evaluate("dealPayload.additionalOwners[0].name='Fictional'");assert.ok(evaluate("dealRequirement('survivorship')"));
+ evaluate("dealPayload.feeMode='manual'");assert.ok(evaluate("dealRequirement('manualDmv.title')"));assert.equal(evaluate("dealRequirement('vinFee')"),'');
+});

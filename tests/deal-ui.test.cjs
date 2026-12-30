@@ -29,3 +29,12 @@ test('required red markers follow paperwork choices without blocking drafts',()=
  evaluate("dealPayload.additionalOwners[0].name='Fictional'");assert.ok(evaluate("dealRequirement('survivorship')"));
  evaluate("dealPayload.feeMode='manual'");assert.ok(evaluate("dealRequirement('manualDmv.title')"));assert.equal(evaluate("dealRequirement('vinFee')"),'');
 });
+
+test('sample printing accepts invalid VIN without changing record; normal paperwork still rejects it',async()=>{
+ let options=null,download='';const c=vm.createContext({app:{addEventListener(){}},window:{addEventListener(){}},authEpoch:1,structuredClone,PDFLib:{},DalesPurchaseOrder:{async generate(...args){options=args[6];return Uint8Array.of(1)}},fetch:async()=>({ok:true,arrayBuffer:async()=>new ArrayBuffer(1)}),URL:{createObjectURL:()=> 'blob:sample',revokeObjectURL(){}},Blob,document:{createElement(){return {click(){download=this.download}}}},setTimeout:()=>{},confirm:()=>true});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../staff/deal-manager.js'),'utf8'),c);
+ vm.runInContext("dealPayload={owner:{name:'Fictional Sample',address:{street:'Example',city:'Roseburg',state:'OR',zip:'97471'}},vehicle:{vin:'123',year:'2010',make:'Example',model:'Test'},titleOrigin:'oregon',reconstructed:'false',registration:'title-only',docFee:50,dealerSubmits:true,financing:'cash',condition:'Runs',warranty:'AS IS - NO DEALER WARRANTY'};dealResults=()=>({fees:{items:[]},totals:{amountDue:0},payment:null})",c);
+ await assert.rejects(vm.runInContext("dealDownload('po')",c),/Verify full 17-character VIN/);
+ await assert.rejects(vm.runInContext("dealDownload('226')",c),/Verify full 17-character VIN/);
+ await vm.runInContext("dealDownload('sample')",c);assert.equal(options.sample,true);assert.equal(download,'Dales-SAMPLE-Purchase-Order.pdf');assert.equal(vm.runInContext('dealPayload.vehicle.vin',c),'123');
+});

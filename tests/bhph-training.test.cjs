@@ -53,3 +53,12 @@ test('cash payments are not applied to principal until accrued interest is met',
  let a=create({annualRate:'12'});a=pay(a,'2027-01-31','10');
  const l=P.ledger(a,'2027-01-31');assert.equal(l.principalCents,600000);assert.equal(l.interestCents,4918);
 });
+test('sale cancellation retains history, stops accrual and prevents account postings',()=>{
+ const a=pay(create(),'2027-01-31','300.00'),before=P.ledger(a,'2027-02-05');
+ const canceled=P.cancelAccount(a,{id:'cancel',date:'2027-02-05',reason:'Engine failed; returning vehicle',disposition:'yard'});
+ assert.equal(canceled.events.length,2);
+ assert.equal(P.ledger(canceled,'2027-02-04').payoffCents,P.ledger(a,'2027-02-04').payoffCents);
+ const l=P.ledger(canceled,'2027-03-15');assert.equal(l.payoffCents,0);assert.equal(l.dueNowCents,0);assert.equal(l.principalCents,0);assert.equal(l.canceledPrincipalCents,before.principalCents);assert.equal(l.canceledInterestCents,before.interestCents);assert.equal(l.paidCents,30000);assert.equal(l.cancellation.disposition,'yard');
+ assert.throws(()=>pay(canceled,'2027-03-15','10','after-cancel'),/canceled/);
+ assert.throws(()=>P.reversePayment(canceled,{id:'undo',date:'2027-03-15'}),/canceled/);
+});

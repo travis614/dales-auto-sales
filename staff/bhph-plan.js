@@ -97,11 +97,13 @@
  function ledger(a,asOf){
   const p=checkedAccount(a),start=a.terms.contractDate;
   if(dayDistance(start,asOf)<0)throw Error('As-of date cannot precede the sale date.');
-  const reversed=new Set(a.events.filter(e=>e.type==='reversal'&&e.date<=asOf).map(e=>e.target));
+  const cancellation=a.events.find(e=>e.type==='cancellation'&&e.date<=asOf)||null,through=cancellation?cancellation.date:asOf;
+  const reversed=new Set(a.events.filter(e=>e.type==='reversal'&&e.date<=through).map(e=>e.target));
   let principal=p.principalCents,unpaidInterest=0,paid=0,interestPaid=0,last=start;
   const entries=[];
   for(const e of a.events){
-   if(e.date>asOf)continue;
+   if(e.date>through)continue;
+   if(e.type==='cancellation'){entries.push({...e});continue}
    if(e.type==='reversal'||reversed.has(e.id)){entries.push({...e,voided:e.type==='payment'});continue}
    if(e.type!=='payment'||!Number.isSafeInteger(e.amountCents)||e.amountCents<=0||!['cash','terminal'].includes(e.method))throw Error('Invalid test payment.');
    unpaidInterest+=interest(principal,p.rateBps,dayDistance(last,e.date));last=e.date;
@@ -110,20 +112,21 @@
    unpaidInterest-=i;principal-=q;paid+=e.amountCents;interestPaid+=i;
    entries.push({...e,interestCents:i,principalCents:q,remainingPrincipalCents:principal});
   }
-  unpaidInterest+=interest(principal,p.rateBps,dayDistance(last,asOf));
+  unpaidInterest+=interest(principal,p.rateBps,dayDistance(last,through));
   const payoff=principal+unpaidInterest;
   let dueToDate=0,pastDue=0,cumulative=0,nextDue=null;
   for(const row of p.rows){
    const amount=Math.round(row.payment*100);cumulative+=amount;
-   if(row.due<=asOf)dueToDate+=amount;
-   if(row.due<asOf)pastDue+=amount;
+   if(row.due<=through)dueToDate+=amount;
+   if(row.due<through)pastDue+=amount;
    if(!nextDue&&cumulative>paid&&payoff>0)nextDue={date:row.due,amountCents:Math.min(cumulative-paid,amount,payoff)};
   }
   const dueNowCents=Math.min(payoff,Math.max(0,dueToDate-paid)),pastDueCents=Math.min(payoff,Math.max(0,pastDue-paid));
-  return {principalCents:principal,interestCents:unpaidInterest,payoffCents:payoff,paidCents:paid,interestPaidCents:interestPaid,dueNowCents,pastDueCents,nextDue,entries,asOf};
+  return {principalCents:cancellation?0:principal,interestCents:cancellation?0:unpaidInterest,payoffCents:cancellation?0:payoff,paidCents:paid,interestPaidCents:interestPaid,dueNowCents:cancellation?0:dueNowCents,pastDueCents:cancellation?0:pastDueCents,nextDue:cancellation?null:nextDue,entries,asOf,cancellation,canceledPrincipalCents:cancellation?principal:0,canceledInterestCents:cancellation?unpaidInterest:0};
  }
  function validateEvent(a,dateValue,id){
-  checkedAccount(a);date(dateValue,'payment or reversal date');
+  checkedAccount(a);date(dateValue,'posting date');
+  if(a.events.some(e=>e.type==='cancellation'))throw Error('The training deal is canceled. No further account postings are allowed.');
   if(dayDistance(a.terms.contractDate,dateValue)<0)throw Error('Posting date cannot precede the sale date.');
   if(a.events.length&&dateValue<a.events.at(-1).date)throw Error('Post test transactions in date order.');
   if(a.events.length>=220)throw Error('Training ledger is full. Start a new test account.');
@@ -145,5 +148,12 @@
   if(!last)throw Error('No unreversed test payment.');
   return {...a,events:[...a.events,{id:o.id,type:'reversal',date:o.date,target:last.id}]};
  }
- return Object.freeze({dueDates,project,createAccount,ledger,postPayment,reversePayment,cents,interest,rate});
+ const destinations=Object.freeze(['reconditioning','yard','wholesale','scrap','hold']);
+ function cancelAccount(a,o){
+  validateEvent(a,o.date,o.id);
+  const reason=String(o.reason??'').trim();
+  if(!reason||reason.length>160||!destinations.includes(o.disposition))throw Error('Enter the cancellation reason and vehicle disposition.');
+  return {...a,events:[...a.events,{type:'cancellation',id:o.id,date:o.date,reason,disposition:o.disposition}]};
+ }
+ return Object.freeze({dueDates,project,createAccount,ledger,postPayment,reversePayment,cancelAccount,destinations,cents,interest,rate});
 });

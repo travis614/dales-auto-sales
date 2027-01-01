@@ -17,5 +17,11 @@ test('manager training flow activates, posts, reopens and reverses private test 
  await run('dealReset();dealOpen("fictional")');assert.match(app.innerHTML,/TRAIN-001/);
  await click('statement');assert.equal(download,'Dales-TEST-Statement.pdf');
  await click('reverse');assert.equal(saved.payload.bhphTestAccount.events.length,2);assert.match(app.innerHTML,/reversed/);
+ inputs={'#bhph-cancel-date':{value:'2027-02-02'},'#bhph-cancel-reason':{value:'Engine failure; training'},'#bhph-cancel-disposition':{value:'yard'},'#bhph-refund-status':{value:'recorded'},'#bhph-refund-amount':{value:'100.00'},'#bhph-refund-method':{value:'cash'}};
+ await click('reverse-deal');assert.equal(saved.payload.trainingReversal.disposition,'yard');assert.equal(saved.payload.trainingReversal.refundCents,10000);assert.equal(saved.payload.bhphTestAccount.events.at(-1).type,'cancellation');assert.match(app.innerHTML,/Training deal canceled/);assert.doesNotMatch(app.innerHTML,/Post test payment/);
+ await click('cancellation-document');assert.equal(download,'Dales-TEST-Cancellation.pdf');
+ await run('dealReset();dealOpen("fictional")');assert.match(app.innerHTML,/Send to yard/);assert.match(app.innerHTML,/Training deal canceled/);
+ await assert.rejects(run('dealDownload("po")'),/training deal is canceled/);
+
  run("identity={role:'technician'};render()");assert.doesNotMatch(app.innerHTML,/Test payment history/);
 });

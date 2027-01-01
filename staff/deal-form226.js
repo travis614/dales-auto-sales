@@ -11,10 +11,10 @@
   function date(s){if(!s)return '';const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s);if(!m||!Number.isFinite(Date.parse(s)))throw new Error('Use a valid date.');return m[2]+'/'+m[3]+'/'+m[1];}
   const city=a=>[a?.city,[a?.state,a?.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
   const phone=s=>{const n=String(s||'').replace(/\D/g,'');if(!n)return ['',''];if(n.length!==10)throw new Error('Enter a 10-digit telephone number.');return [n.slice(0,3),n.slice(3,6)+'-'+n.slice(6)];};
-  async function fill(pdfLib, blankBytes, d){
+  async function fill(pdfLib, blankBytes, d,{sample=false}={}){
     if(!pdfLib?.PDFDocument)throw new Error('PDF form library unavailable.');
-    if(!/^[A-HJ-NPR-Z0-9]{17}$/.test(String(d.vehicle?.vin||'').toUpperCase()))throw new Error('Verify full VIN before generating the title application.');
-    if(!d.owner?.name||!d.owner?.address?.street||!d.owner?.address?.city||!d.owner?.address?.state||!d.owner?.address?.zip||!d.owner?.address?.county)throw new Error('Complete the primary owner name and residence address.');
+    if(!sample&&!/^[A-HJ-NPR-Z0-9]{17}$/.test(String(d.vehicle?.vin||'').toUpperCase()))throw new Error('Verify full VIN before generating the title application.');
+    if(!d.owner?.name||!d.owner?.address?.street||!d.owner?.address?.city||!d.owner?.address?.state||!d.owner?.address?.zip||(!sample&&!d.owner?.address?.county))throw new Error('Complete the primary owner name and residence address.');
     if(!['cash','outside','in-house'].includes(d.financing))throw new Error('Confirm financing and lienholder.');
     if(!['title-only','valid-plates','new-plates','renew','transfer-valid','transfer-renew'].includes(d.registration))throw new Error('Confirm registration choice.');
     if(d.financing==='outside'&&(!d.lienholder?.name||!d.lienholder?.address))throw new Error('Complete outside lender details.');
@@ -22,13 +22,13 @@
     const t=(name,value)=>{if(value!==undefined&&value!==null&&String(value).trim())f.getTextField(name).setText(String(value).trim());};
     const check=(name)=>f.getCheckBox(name).check();
     const a=d.owner.address, m=d.owner.mailing, v=d.vehicle;
-    t('vin',String(v.vin).toUpperCase());t('Oregon Title #',d.oregonTitleNumber);t('Present Oregon Plate #',d.presentOregonPlate);
+    if(!sample||/^[A-HJ-NPR-Z0-9]{17}$/.test(String(v.vin||'').toUpperCase()))t('vin',String(v.vin).toUpperCase());t('Oregon Title #',d.oregonTitleNumber);t('Present Oregon Plate #',d.presentOregonPlate);
     t('Year',v.year);t('Make',v.make);t('Style',v.bodyStyle);t('DEALER NUMBER',dealer.number);
     if(d.dealerSubmits===true)check('DEALER TRANS');
     const fuelFields={gas:'GAS',diesel:'DIESEL',hybrid:'HYBRID','plug-in-hybrid':'PLUGIN_HYBRID',electric:'ELECTRIC',propane:'PROPANE','natural-gas':'NATURAL_GAS','flex-fuel':'FLEX_FUEL',other:'OTHER'};
     if(!fuelFields[d.fuel])throw new Error('Confirm DMV fuel type.');
     check(fuelFields[d.fuel]);if(d.fuel==='other')t('OTHER:',d.fuelDescription);
-    if(d.fuel!=='electric'){if(d.mpgVerified!==true||d.mpg===''||d.mpg==null||!Number.isInteger(Number(d.mpg))||Number(d.mpg)<0)throw new Error('Verify combined MPG.');t('MPG',d.mpg);}
+    if(d.fuel!=='electric'){const valid=d.mpgVerified===true&&d.mpg!==''&&d.mpg!=null&&Number.isInteger(Number(d.mpg))&&Number(d.mpg)>=0;if(!valid&&!sample)throw new Error('Verify combined MPG.');if(valid)t('MPG',d.mpg);}
     // Line 4 is a special certification used when the proper seller disclosure
     // is unavailable; ordinary sale mileage must not be written into it automatically.
     t('5 Name',d.owner.name);check('5 Owner');t('5 ODL',d.owner.id);t('5 DOB',date(d.owner.dob));
@@ -37,7 +37,7 @@
     const owners=(d.additionalOwners||[]).filter(x=>x.name);
     if(owners.length>2)throw new Error('More than three owners require manual supplemental paperwork.');
     owners.forEach((o,i)=>{const n=i+8;t(n+' Name',o.name);t(n+' ODL',o.id);t(n+' DOB',date(o.dob));});
-    if(owners.length){if(d.survivorship==='yes')check('Owners Yes');else if(d.survivorship==='no')check('Owners No');else throw new Error('Confirm owners’ survivorship choice.');}
+    if(owners.length){if(d.survivorship==='yes')check('Owners Yes');else if(d.survivorship==='no')check('Owners No');else if(!sample)throw new Error('Confirm owners’ survivorship choice.');}
     if(d.vehicleAddress?.street){t('10 Vehicle Address',d.vehicleAddress.street);t('11 Vehicle City',city(d.vehicleAddress));t('Vehicle County',d.vehicleAddress.county);}
     check(d.registration==='title-only'?'Title Only':'Both');
     if(d.reconstructed===true)check('RECONSTRUCTED');
@@ -55,6 +55,14 @@
     // The official template has incomplete normal appearance dictionaries on checkboxes.
     for(const field of f.getFields())if(field instanceof pdfLib.PDFCheckBox)field.updateAppearances();
     f.updateFieldAppearances();
+    if(sample){
+      // A demonstration copy must never be mistaken for a DMV-ready application.
+      const font=await pdf.embedFont(pdfLib.StandardFonts.HelveticaBold);
+      for(const page of pdf.getPages()){
+        const {width,height}=page.getSize();
+        page.drawText('SAMPLE - NOT FOR SUBMISSION',{x:45,y:height*.48,size:30,font,color:pdfLib.rgb(.75,.12,.12),opacity:.24,rotate:pdfLib.degrees(27)});
+      }
+    }
     return pdf.save();
   }
   return Object.freeze({fill,dealer});

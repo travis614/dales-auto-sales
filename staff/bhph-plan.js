@@ -106,7 +106,7 @@
   return {version:1,terms,events:[]};
  }
  function checkedAccount(a){
-  if(!a||a.version!==1||!Array.isArray(a.events)||a.events.length>220)throw Error('Invalid training account.');
+  if(!a||a.version!==1||!Array.isArray(a.events)||a.events.length>220)throw Error('Invalid account.');
   return project(a.terms);
  }
  function ledger(a,asOf){
@@ -120,9 +120,9 @@
    if(e.date>through)continue;
    if(e.type==='cancellation'){entries.push({...e});continue}
    if(e.type==='reversal'||reversed.has(e.id)){entries.push({...e,voided:e.type==='payment'});continue}
-   if(e.type!=='payment'||!Number.isSafeInteger(e.amountCents)||e.amountCents<=0||!['cash','terminal'].includes(e.method))throw Error('Invalid test payment.');
+   if(e.type!=='payment'||!Number.isSafeInteger(e.amountCents)||e.amountCents<=0||!['cash','terminal'].includes(e.method))throw Error('Invalid payment.');
    unpaidInterest+=interest(principal,p.rateBps,dayDistance(last,e.date));last=e.date;
-   if(e.amountCents>principal+unpaidInterest)throw Error('Test payment exceeds its payoff balance.');
+   if(e.amountCents>principal+unpaidInterest)throw Error('Payment exceeds its payoff balance.');
    const i=Math.min(unpaidInterest,e.amountCents),q=e.amountCents-i;
    unpaidInterest-=i;principal-=q;paid+=e.amountCents;interestPaid+=i;
    entries.push({...e,interestCents:i,principalCents:q,remainingPrincipalCents:principal});
@@ -141,10 +141,10 @@
  }
  function validateEvent(a,dateValue,id){
   checkedAccount(a);date(dateValue,'posting date');
-  if(a.events.some(e=>e.type==='cancellation'))throw Error('The training deal is canceled. No further account postings are allowed.');
+  if(a.events.some(e=>e.type==='cancellation'))throw Error('The deal is canceled. No further account postings are allowed.');
   if(dayDistance(a.terms.contractDate,dateValue)<0)throw Error('Posting date cannot precede the sale date.');
   if(a.events.length&&dateValue<a.events.at(-1).date)throw Error('Post test transactions in date order.');
-  if(a.events.length>=220)throw Error('Training ledger is full. Start a new test account.');
+  if(a.events.length>=220)throw Error('Account ledger is full. Start a new test account.');
   if(typeof id!=='string'||!/^[-a-zA-Z0-9]{1,64}$/.test(id)||a.events.some(e=>e.id===id))throw Error('Invalid or duplicate transaction reference.');
  }
  function actor(o){
@@ -158,14 +158,14 @@
   if(!['cash','terminal'].includes(o.method))throw Error('Select cash or external terminal.');
   const reference=String(o.reference??'').trim();
   if(reference.length>40||/[0-9][0-9 .-]{11,25}[0-9]/.test(reference))throw Error('Use a short receipt reference only; never enter card or account numbers.');
-  if(amountCents>ledger(a,o.date).payoffCents)throw Error('Payment exceeds the simulated payoff. Enter the payoff amount or less.');
+  if(amountCents>ledger(a,o.date).payoffCents)throw Error('Payment exceeds the payoff. Enter the payoff amount or less.');
   return {...a,events:[...a.events,{id:o.id,type:'payment',date:o.date,amountCents,method:o.method,reference,...actor(o)}]};
  }
  function reversePayment(a,o){
   validateEvent(a,o.date,o.id);
   const voided=new Set(a.events.filter(e=>e.type==='reversal').map(e=>e.target));
   const last=a.events.filter(e=>e.type==='payment'&&!voided.has(e.id)).at(-1);
-  if(!last)throw Error('No unreversed test payment.');
+  if(!last)throw Error('No unreversed payment.');
   return {...a,events:[...a.events,{id:o.id,type:'reversal',date:o.date,target:last.id,...actor(o)}]};
  }
  const destinations=Object.freeze(['reconditioning','yard','wholesale','scrap','hold']);

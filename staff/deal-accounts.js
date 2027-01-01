@@ -41,7 +41,7 @@ function accountStatus(row){
 }
 function accountStatusLabel(row){
  const s=accountStatus(row);
- return s==='canceled'?'Canceled deal':s==='account'?'BHPH training account':s==='draft'?'Financing draft':row.financing==='outside'?'Outside financing':row.financing==='cash'?'Cash sale':'Saved deal';
+ return s==='canceled'?'Canceled deal':s==='account'?'BHPH account':s==='draft'?'Financing draft':row.financing==='outside'?'Outside financing':row.financing==='cash'?'Cash sale':'Saved deal';
 }
 function accountFiltered(rows,query,filter='all'){
  return rows.filter(r=>(filter==='all'||accountStatus(r)===filter)&&accountMatches(r,query))
@@ -65,7 +65,7 @@ function dealAccountsResults(){
  }).join('');
 }
 function dealAccountsScreen(){
- const options=[['all','All saved deals'],['account','BHPH training accounts'],['draft','Financing drafts'],['canceled','Canceled deals'],['other','Other saved deals']];
+ const options=[['all','All saved deals'],['account','BHPH accounts'],['draft','Financing drafts'],['canceled','Canceled deals'],['other','Other saved deals']];
  return '<section class="card"><div class="inline between"><h2>Customer accounts</h2><button data-accounts-action="refresh"'+(dealDirectory.loading?' disabled':'')+'>Refresh</button></div><div class="grid two"><label class="field"><span>Search customers</span><input id="deal-account-search" type="search" autocomplete="off" maxlength="160" placeholder="Name, phone, VIN, plate or stock #" value="'+esc(dealDirectory.query)+'"></label><label class="field"><span>Show</span><select id="deal-account-filter">'+options.map(([value,label])=>'<option value="'+value+'"'+(dealDirectory.filter===value?' selected':'')+'>'+label+'</option>').join('')+'</select></label></div><div id="deal-account-results">'+dealAccountsResults()+'</div></section>';
 }
 function dealAccountsRefreshResults(){

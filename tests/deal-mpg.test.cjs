@@ -1,0 +1,10 @@
+const test=require('node:test'),assert=require('node:assert/strict'),M=require('../staff/deal-mpg');
+const fixture=[
+ {id:1,year:2008,make:'Chevrolet',model:'Tahoe 2WD',displ:5.3,cylinders:8,drive:'Rear-Wheel Drive',trany:'Automatic 4-spd',fuelType1:'Regular Gasoline',comb08:17},
+ {id:2,year:2008,make:'Chevrolet',model:'Tahoe 4WD',displ:5.3,cylinders:8,drive:'4-Wheel Drive',trany:'Automatic 4-spd',fuelType1:'Regular Gasoline',comb08:16},
+ {id:3,year:2008,make:'Chevrolet',model:'Tahoe Hybrid 4WD',displ:6,cylinders:8,drive:'4-Wheel Drive',trany:'Automatic',atvType:'Hybrid',fuelType1:'Regular Gasoline',comb08:20}
+];
+function fetcher(url){const u=new URL(url),path=u.pathname;assert.doesNotMatch(url,/VIN|customer/i);let data;if(path.endsWith('menu/model'))data={menuItem:fixture.map(x=>({text:x.model,value:x.model}))};else if(path.endsWith('menu/options')){const m=fixture.find(x=>x.model===u.searchParams.get('model'));data={menuItem:{text:'Automatic',value:String(m.id)}}}else data=fixture.find(x=>String(x.id)===path.split('/').at(-1));return Promise.resolve({ok:true,json:async()=>data})}
+test('EPA matches known drivetrain and engine without requesting VIN',async()=>{const rows=await M.lookup({year:2008,make:'Chevrolet',model:'Tahoe',vin:'NEVER-SEND-VIN',engine:'5.3L V8',drive:'4WD',trans:'Automatic'},'gas',fetcher);assert.equal(rows.length,1);assert.equal(M.automatic(rows).mpg,16)});
+test('ambiguous configurations require staff choice, not an estimated average',async()=>{const rows=await M.lookup({year:2008,make:'Chevrolet',model:'Tahoe'},'',fetcher);assert.equal(rows.length,3);assert.equal(M.automatic(rows),null);assert.equal(M.automatic([{fuel:'electric',mpg:null}]).mpg,null);assert.equal(M.automatic([{fuel:'plug-in-hybrid',mpg:50}]),null)});
+test('model matching includes ordinary EPA drive suffixes but not unrelated models',()=>{assert.equal(M.modelMatch('F-150','F150 4WD'),true);assert.equal(M.modelMatch('Tahoe','Tahoe Hybrid 4WD'),true);assert.equal(M.modelMatch('Tahoe','TahoeOtherModel'),false)});

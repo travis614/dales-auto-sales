@@ -50,3 +50,17 @@ test('automatic dealer representative follows signed-in profile for drafts and f
  run('dealPayload.bhphTestAccount={version:1};identity={role:"manager",id:"rep-three",name:"Different Staff"};dealApplyRepresentative(dealPayload)');
  assert.equal(run('dealPayload.salesperson'),'clerk@example.test');assert.equal(run('dealPayload.salespersonUserId'),'rep-two');
 });
+
+test('official packet requires actual matching vehicle history report and review; sample does not attest',()=>{
+ const c=vm.createContext({app:{addEventListener(){}},window:{addEventListener(){}},Intl,Date,esc:v=>String(v??'')});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../staff/deal-manager.js'),'utf8'),c);
+ const run=s=>vm.runInContext(s,c);
+ run("dealDate=()=> '2027-01-01';dealPayload=dealDefaults({vehicle:{vin:'1HGCM82633A004352'},advertised_price:5000});dealPayload.date='2027-01-01'");
+ assert.ok(run("dealRequirement('nmvtis.reportDate')"));assert.ok(run("dealRequirement('nmvtis.titleVerified')"));
+ assert.throws(()=>run('dealValidateNMVTIS(dealPayload)'),/Attach the actual VinAudit report/);
+ run("dealPayload.nmvtis={status:'required',reportDate:'2027-01-01',report:{vin:'1HGCM82633A004352'},titleVerified:true,findings:'disclosed'}");
+ assert.throws(()=>run('dealValidateNMVTIS(dealPayload)'),/Record the findings/);assert.ok(run("dealRequirement('nmvtis.details')"));
+ run("dealPayload.nmvtis.details='Odometer discrepancy disclosed.'");assert.doesNotThrow(()=>run('dealValidateNMVTIS(dealPayload)'));
+ run("dealPayload.vehicle.vin='1HGCM82633A004353'");assert.throws(()=>run('dealValidateNMVTIS(dealPayload)'),/Attach the actual VinAudit report/);
+ run("dealPayload.nmvtis.status='exempt'");assert.ok(run("dealRequirement('nmvtis.exemption')"));assert.equal(run("dealRequirement('nmvtis.titleVerified')"),'');
+});

@@ -1,7 +1,8 @@
 const test=require('node:test'),assert=require('node:assert/strict'),P=require('../staff/bhph-plan.js');
 const base={principal:'6000',annualRate:'12',contractDate:'2027-01-01',firstDue:'2027-01-31',count:'24',cadence:'monthly',monthMode:'anchor',semiDay1:'15',semiDay2:'end'};
 const create=o=>P.createAccount({...base,...o});
-const pay=(a,date,amount,id='pay-1',method='cash')=>P.postPayment(a,{id,date,amount,method});
+const staff={recordedBy:'Training Clerk',recordedById:'fixture-clerk',recordedAt:'2027-01-01T17:00:00.000Z'};
+const pay=(a,date,amount,id='pay-1',method='cash')=>P.postPayment(a,{id,date,amount,method,...staff});
 test('four frequencies and end of month, including leap year',()=>{
  assert.deepEqual(P.dueDates({...base,count:4}),['2027-01-31','2027-02-28','2027-03-31','2027-04-30']);
  assert.deepEqual(P.dueDates({...base,contractDate:'2028-01-01',firstDue:'2028-02-29',monthMode:'end',count:3}),['2028-02-29','2028-03-31','2028-04-30']);
@@ -35,7 +36,7 @@ test('partial cash, early terminal and later payoff; as-of is historical',()=>{
 });
 test('reverses latest active payment and keeps journal, historical balance preserved',()=>{
  let a=pay(create(),'2027-01-31','300.00');
- const prior=P.ledger(a,'2027-01-31');a=P.reversePayment(a,{id:'rev1',date:'2027-02-01'});
+ const prior=P.ledger(a,'2027-01-31');a=P.reversePayment(a,{id:'rev1',date:'2027-02-01',...staff});
  assert.equal(a.events.length,2);assert.equal(P.ledger(a,'2027-01-31').principalCents,prior.principalCents);
  const l=P.ledger(a,'2027-02-01');assert.equal(l.paidCents,0);assert.equal(l.principalCents,600000);assert.equal(l.entries[0].voided,true);
  assert.throws(()=>P.reversePayment(a,{id:'rev2',date:'2027-02-02'}),/No unreversed/);
@@ -55,7 +56,7 @@ test('cash payments are not applied to principal until accrued interest is met',
 });
 test('sale cancellation retains history, stops accrual and prevents account postings',()=>{
  const a=pay(create(),'2027-01-31','300.00'),before=P.ledger(a,'2027-02-05');
- const canceled=P.cancelAccount(a,{id:'cancel',date:'2027-02-05',reason:'Engine failed; returning vehicle',disposition:'yard'});
+ const canceled=P.cancelAccount(a,{id:'cancel',date:'2027-02-05',reason:'Engine failed; returning vehicle',disposition:'yard',...staff});
  assert.equal(canceled.events.length,2);
  assert.equal(P.ledger(canceled,'2027-02-04').payoffCents,P.ledger(a,'2027-02-04').payoffCents);
  const l=P.ledger(canceled,'2027-03-15');assert.equal(l.payoffCents,0);assert.equal(l.dueNowCents,0);assert.equal(l.principalCents,0);assert.equal(l.canceledPrincipalCents,before.principalCents);assert.equal(l.canceledInterestCents,before.interestCents);assert.equal(l.paidCents,30000);assert.equal(l.cancellation.disposition,'yard');
@@ -101,4 +102,14 @@ test('amount-driven account accepts on-time payments to exact zero and old accou
  let a=P.createAccount({...base,paymentAmount:'450.00'});const p=P.project(a.terms);
  for(const r of p.rows)a=pay(a,r.due,r.payment.toFixed(2),'amount-fixture-'+r.installment);
  assert.equal(P.ledger(a,p.rows.at(-1).due).payoffCents,0);
+});
+
+test('payment audit records the authenticated actor and preserves legacy un-attributed history',()=>{
+ const a=pay(create(),'2027-01-31','100.00');
+ const e=P.ledger(a,'2027-01-31').entries[0];assert.equal(e.recordedBy,staff.recordedBy);assert.equal(e.recordedById,staff.recordedById);assert.equal(e.recordedAt,staff.recordedAt);
+ assert.throws(()=>P.postPayment(a,{id:'missing-actor',date:'2027-02-01',amount:'10',method:'cash'}),/Staff identity/);
+ const old={...a,events:[{id:'old',type:'payment',date:'2027-01-31',amountCents:10000,method:'cash',reference:''}]};
+ assert.equal(P.ledger(old,'2027-01-31').entries[0].recordedBy,undefined);
+ const reversed=P.reversePayment(a,{id:'reverse-audit',date:'2027-02-01',...staff,recordedBy:'Other Clerk'});
+ assert.equal(reversed.events[0].recordedBy,'Training Clerk');assert.equal(reversed.events[1].recordedBy,'Other Clerk');
 });

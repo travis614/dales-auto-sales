@@ -147,6 +147,11 @@
   if(a.events.length>=220)throw Error('Training ledger is full. Start a new test account.');
   if(typeof id!=='string'||!/^[-a-zA-Z0-9]{1,64}$/.test(id)||a.events.some(e=>e.id===id))throw Error('Invalid or duplicate transaction reference.');
  }
+ function actor(o){
+  const recordedBy=String(o.recordedBy??'').trim(),recordedById=String(o.recordedById??'').trim(),recordedAt=String(o.recordedAt??'');
+  if(!recordedBy||recordedBy.length>160||!recordedById||recordedById.length>120||!Number.isFinite(Date.parse(recordedAt)))throw Error('Staff identity and entry timestamp are required. Sign in again.');
+  return {recordedBy,recordedById,recordedAt:new Date(recordedAt).toISOString()};
+ }
  function postPayment(a,o){
   validateEvent(a,o.date,o.id);
   const amountCents=cents(o.amount,'payment amount');
@@ -154,21 +159,21 @@
   const reference=String(o.reference??'').trim();
   if(reference.length>40||/[0-9][0-9 .-]{11,25}[0-9]/.test(reference))throw Error('Use a short receipt reference only; never enter card or account numbers.');
   if(amountCents>ledger(a,o.date).payoffCents)throw Error('Payment exceeds the simulated payoff. Enter the payoff amount or less.');
-  return {...a,events:[...a.events,{id:o.id,type:'payment',date:o.date,amountCents,method:o.method,reference}]};
+  return {...a,events:[...a.events,{id:o.id,type:'payment',date:o.date,amountCents,method:o.method,reference,...actor(o)}]};
  }
  function reversePayment(a,o){
   validateEvent(a,o.date,o.id);
   const voided=new Set(a.events.filter(e=>e.type==='reversal').map(e=>e.target));
   const last=a.events.filter(e=>e.type==='payment'&&!voided.has(e.id)).at(-1);
   if(!last)throw Error('No unreversed test payment.');
-  return {...a,events:[...a.events,{id:o.id,type:'reversal',date:o.date,target:last.id}]};
+  return {...a,events:[...a.events,{id:o.id,type:'reversal',date:o.date,target:last.id,...actor(o)}]};
  }
  const destinations=Object.freeze(['reconditioning','yard','wholesale','scrap','hold']);
  function cancelAccount(a,o){
   validateEvent(a,o.date,o.id);
   const reason=String(o.reason??'').trim();
   if(!reason||reason.length>160||!destinations.includes(o.disposition))throw Error('Enter the cancellation reason and vehicle disposition.');
-  return {...a,events:[...a.events,{type:'cancellation',id:o.id,date:o.date,reason,disposition:o.disposition}]};
+  return {...a,events:[...a.events,{type:'cancellation',id:o.id,date:o.date,reason,disposition:o.disposition,...actor(o)}]};
  }
  return Object.freeze({dueDates,project,createAccount,ledger,postPayment,reversePayment,cancelAccount,destinations,cents,interest,rate});
 });

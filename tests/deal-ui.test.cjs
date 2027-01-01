@@ -38,3 +38,15 @@ test('sample printing accepts invalid VIN without changing record; normal paperw
  await assert.rejects(vm.runInContext("dealDownload('226')",c),/Verify full 17-character VIN/);
  await vm.runInContext("dealDownload('sample')",c);assert.equal(options.sample,true);assert.equal(download,'Dales-SAMPLE-Purchase-Order.pdf');assert.equal(vm.runInContext('dealPayload.vehicle.vin',c),'123');
 });
+
+test('automatic dealer representative follows signed-in profile for drafts and freezes when activated',()=>{
+ const c=vm.createContext({app:{addEventListener(){}},window:{addEventListener(){}},identity:{role:'manager',id:'rep-one',name:'Example Manager',email:'example@example.test'},esc:v=>String(v??'')});
+ vm.runInContext(fs.readFileSync(path.join(__dirname,'../staff/deal-manager.js'),'utf8'),c);
+ const run=s=>vm.runInContext(s,c);
+ run('dealPayload={salesperson:"Old draft representative"};dealApplyRepresentative(dealPayload)');
+ assert.equal(run('dealPayload.salesperson'),'Example Manager');assert.equal(run('dealPayload.salespersonUserId'),'rep-one');assert.match(run('dealRepresentativeField()'),/readonly/);
+ run('identity={role:"manager",id:"rep-two",name:"",email:"clerk@example.test"};dealApplyRepresentative(dealPayload)');
+ assert.equal(run('dealPayload.salesperson'),'clerk@example.test');
+ run('dealPayload.bhphTestAccount={version:1};identity={role:"manager",id:"rep-three",name:"Different Staff"};dealApplyRepresentative(dealPayload)');
+ assert.equal(run('dealPayload.salesperson'),'clerk@example.test');assert.equal(run('dealPayload.salespersonUserId'),'rep-two');
+});

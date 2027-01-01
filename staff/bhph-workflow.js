@@ -22,7 +22,7 @@ function bhphAsOf(a){return [dealDate(),a.terms.contractDate,a.events.at(-1)?.da
 function bhphAccountView(a,asOf){
  try{
   const p=DalesBHPHPlan.project(a.terms),l=DalesBHPHPlan.ledger(a,asOf),closed=a.events.some(e=>e.type==='cancellation'),disabled=dealBusy?' disabled':'';
-  const history=l.entries.length?'<div class="tablewrap bhph-scroll"><table class="bhph-table"><thead><tr><th>Date</th><th>Method / action</th><th>Payment</th><th>Interest</th><th>Principal</th><th>Receipt</th></tr></thead><tbody>'+l.entries.map(e=>'<tr><td>'+esc(e.date)+'</td><td>'+esc(e.type==='cancellation'?'Deal canceled: '+e.reason:e.type==='reversal'?'Reversal':bhphMethod(e.method)+(e.voided?' — reversed':'')+(e.reference?' · '+e.reference:''))+'</td><td>'+(e.type==='payment'?bhphMoney(e.amountCents):'—')+'</td><td>'+(e.voided||e.type!=='payment'?'—':bhphMoney(e.interestCents))+'</td><td>'+(e.voided||e.type!=='payment'?'—':bhphMoney(e.principalCents))+'</td><td>'+(e.type==='payment'&&!e.voided?'<button data-bhph-action="receipt" data-payment-id="'+esc(e.id)+'"'+disabled+'>Test receipt</button>':'—')+'</td></tr>').join('')+'</tbody></table></div>':'<p class="muted">No test payments posted.</p>';
+  const history=l.entries.length?'<div class="tablewrap bhph-scroll"><table class="bhph-table"><thead><tr><th>Date</th><th>Method / action</th><th>Payment</th><th>Interest</th><th>Principal</th><th>Recorded by</th><th>Receipt</th></tr></thead><tbody>'+l.entries.map(e=>'<tr><td>'+esc(e.date)+'</td><td>'+esc(e.type==='cancellation'?'Deal canceled: '+e.reason:e.type==='reversal'?'Reversal':bhphMethod(e.method)+(e.voided?' — reversed':'')+(e.reference?' · '+e.reference:''))+'</td><td>'+(e.type==='payment'?bhphMoney(e.amountCents):'—')+'</td><td>'+(e.voided||e.type!=='payment'?'—':bhphMoney(e.interestCents))+'</td><td>'+(e.voided||e.type!=='payment'?'—':bhphMoney(e.principalCents))+'</td><td>'+esc(bhphRecordedBy(e))+(bhphRecordedAt(e)?' · '+esc(bhphRecordedAt(e)):'')+'</td><td>'+(e.type==='payment'&&!e.voided?'<button data-bhph-action="receipt" data-payment-id="'+esc(e.id)+'"'+disabled+'>Test receipt</button>':'—')+'</td></tr>').join('')+'</tbody></table></div>':'<p class="muted">No test payments posted.</p>';
   const minDate=[a.terms.contractDate,a.events.at(-1)?.date||''].sort().at(-1);
   const postingDate=[asOf,minDate].sort().at(-1);
   return '<div class="inline between"><h3>Training account — '+(closed?'canceled':l.payoffCents===0?'paid off':l.pastDueCents>0?'past due':l.dueNowCents>0?'payment due':'current')+'</h3><label class="field"><span>View balances as of</span><input type="date" id="bhph-asof" min="'+esc(a.terms.contractDate)+'" value="'+esc(asOf)+'"'+disabled+'></label></div>'+
@@ -52,7 +52,7 @@ function bhphNewCancellation(){
  if(!reason||reason.length>160||!DalesBHPHPlan.destinations.includes(disposition))throw Error('Enter a cancellation reason and vehicle disposition.');
  if(!['pending','none','recorded'].includes(refundStatus))throw Error('Select a refund status.');
  if(refundStatus==='recorded'&&!['cash','terminal'].includes(refundMethod))throw Error('Select a test refund method.');
- return {id:bhphEventId(),date,reason,disposition,refundStatus,refundCents:refundStatus==='recorded'?DalesBHPHPlan.cents(bhphInput('bhph-refund-amount'),'test refund amount'):0,refundMethod:refundStatus==='recorded'?refundMethod:null};
+ return {id:bhphEventId(),date,reason,disposition,...bhphActor(),refundStatus,refundCents:refundStatus==='recorded'?DalesBHPHPlan.cents(bhphInput('bhph-refund-amount'),'test refund amount'):0,refundMethod:refundStatus==='recorded'?refundMethod:null};
 }
 function dealBHPHRefresh(){
  const count=document.getElementById('bhph-installment-count');if(count)count.value=bhphCalculatedCount();
@@ -61,6 +61,13 @@ function dealBHPHRefresh(){
 }
 function bhphInput(id){return app.querySelector('#'+id)?.value||''}
 function bhphEventId(){return crypto.randomUUID()}
+function bhphActor(){
+ const recordedBy=dealSignedInRep(),recordedById=String(identity?.id||'');
+ if(!recordedBy||!recordedById)throw Error('Staff identity is unavailable. Sign in again before recording a transaction.');
+ return {recordedBy,recordedById,recordedAt:new Date().toISOString()};
+}
+const bhphRecordedBy=e=>e.recordedBy||'Not recorded (legacy)';
+function bhphRecordedAt(e){if(!e.recordedAt)return '';try{return new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',dateStyle:'short',timeStyle:'short'}).format(new Date(e.recordedAt))}catch(_){return ''}}
 async function bhphPDF(title,lines,file){
  const epoch=authEpoch;
  const pdf=await PDFLib.PDFDocument.create(),font=await pdf.embedFont(PDFLib.StandardFonts.Helvetica),bold=await pdf.embedFont(PDFLib.StandardFonts.HelveticaBold);
@@ -76,11 +83,11 @@ async function bhphDocument(action,a,asOf,id){
  if(action==='receipt'){
   const e=l.entries.find(e=>e.type==='payment'&&!e.voided&&e.id===id);
   if(!e)throw Error('Receipt not available for this test payment.');
-  lines.push('Payment date: '+e.date,'Test transaction: '+e.id,'Method: '+bhphMethod(e.method),'Receipt reference: '+(e.reference||'None'),'Amount: '+bhphMoney(e.amountCents),'Interest: '+bhphMoney(e.interestCents),'Principal: '+bhphMoney(e.principalCents),'Remaining principal after payment: '+bhphMoney(e.remainingPrincipalCents),'','Simulation only. Not proof of payment.');
+  lines.push('Payment date: '+e.date,'Test transaction: '+e.id,'Method: '+bhphMethod(e.method),'Receipt reference: '+(e.reference||'None'),'Amount: '+bhphMoney(e.amountCents),'Interest: '+bhphMoney(e.interestCents),'Principal: '+bhphMoney(e.principalCents),'Remaining principal after payment: '+bhphMoney(e.remainingPrincipalCents),'Recorded by: '+bhphRecordedBy(e),'Recorded at (Pacific): '+(bhphRecordedAt(e)||'Not recorded'),'','Simulation only. Not proof of payment.');
  }else{
   lines.push('Original principal: '+bhphMoney(p.principalCents),'Annual interest rate: '+a.terms.annualRate+'%','Projected payment: '+dealMoney(p.regularPayment),'Total simulated payments: '+bhphMoney(l.paidCents),'Remaining principal: '+bhphMoney(l.principalCents),'Accrued interest: '+bhphMoney(l.interestCents),'Due through date: '+bhphMoney(l.dueNowCents),'Past due: '+bhphMoney(l.pastDueCents),'Simulated payoff: '+bhphMoney(l.payoffCents),'','Transaction history:');
   if(l.cancellation)lines.push('Status: CANCELED','Principal canceled: '+bhphMoney(l.canceledPrincipalCents),'Interest canceled: '+bhphMoney(l.canceledInterestCents),'Vehicle disposition: '+bhphDisposition(l.cancellation.disposition));
-  for(const e of l.entries)lines.push(e.date+' | '+(e.type==='cancellation'?'Deal cancellation: '+e.reason:e.type==='reversal'?'Reversal '+e.target:bhphMethod(e.method)+' '+bhphMoney(e.amountCents)+(e.voided?' (reversed)':' | Interest '+bhphMoney(e.interestCents)+' | Principal '+bhphMoney(e.principalCents))));
+  for(const e of l.entries)lines.push(e.date+' | '+(e.type==='cancellation'?'Deal cancellation: '+e.reason:e.type==='reversal'?'Reversal '+e.target:bhphMethod(e.method)+' '+bhphMoney(e.amountCents)+(e.voided?' (reversed)':' | Interest '+bhphMoney(e.interestCents)+' | Principal '+bhphMoney(e.principalCents)))+' | Recorded by: '+bhphRecordedBy(e));
  }
  await bhphPDF(action==='receipt'?'Test payment receipt':'Test account statement',lines,action==='receipt'?'Dales-TEST-Receipt.pdf':'Dales-TEST-Statement.pdf');
 }
@@ -100,7 +107,7 @@ app.addEventListener('click',async e=>{
   if(action==='cancellation-document'){
    if(!oldReversal)throw Error('No training cancellation record.');
    const r=oldReversal;
-   await bhphPDF('Test deal cancellation and disposition',['Stock: '+(dealPayload.vehicle?.stock||'Training vehicle'),'Training customer: '+(dealPayload.owner?.name||'Training customer'),'Cancellation date: '+r.date,'Reason: '+r.reason,'Vehicle disposition: '+bhphDisposition(r.disposition),'Refund status: '+r.refundStatus,'Test refund: '+bhphMoney(r.refundCents),'No automatic refund, title action or vehicle movement.'],'Dales-TEST-Cancellation.pdf');return;
+   await bhphPDF('Test deal cancellation and disposition',['Stock: '+(dealPayload.vehicle?.stock||'Training vehicle'),'Training customer: '+(dealPayload.owner?.name||'Training customer'),'Cancellation date: '+r.date,'Reason: '+r.reason,'Vehicle disposition: '+bhphDisposition(r.disposition),'Recorded by: '+bhphRecordedBy(r),'Recorded at (Pacific): '+(bhphRecordedAt(r)||'Not recorded'),'Refund status: '+r.refundStatus,'Test refund: '+bhphMoney(r.refundCents),'No automatic refund, title action or vehicle movement.'],'Dales-TEST-Cancellation.pdf');return;
   }
   if(action==='receipt'||action==='statement'){if(a)await bhphDocument(action,a,asOf,b.dataset.paymentId);return}
   if(action==='activate'||action==='restart'){
@@ -108,19 +115,19 @@ app.addEventListener('click',async e=>{
    if(dealPayload.financing!=='in-house')throw Error('Select in-house financing to activate an account.');
    const {totals}=dealResults();
    if(!confirm(action==='restart'?'Discard this simulated account and all its test payments, then restart from the current draft?':'Activate this FICTIONAL training account? No live loan or real money will be created.'))return;
-   updated=DalesBHPHPlan.createAccount(bhphTerms(dealPayload,totals.amountDue));
+   dealApplyRepresentative(dealPayload);updated=DalesBHPHPlan.createAccount(bhphTerms(dealPayload,totals.amountDue));
   }else if(action==='reverse-deal'){
    if(oldReversal)throw Error('This training deal is already canceled.');
-   newReversal=bhphNewCancellation();
+   dealApplyRepresentative(dealPayload);newReversal=bhphNewCancellation();
    if(a)updated=DalesBHPHPlan.cancelAccount(a,newReversal);
    if(!confirm('Cancel this entire FICTIONAL training deal? The simulated receivable closes and no vehicle or real refund is processed.'))return;
   }else if(action==='post'&&a){
    const date=bhphInput('bhph-pay-date'),amount=bhphInput('bhph-pay-amount'),method=bhphInput('bhph-pay-method'),reference=bhphInput('bhph-pay-reference');
-   updated=DalesBHPHPlan.postPayment(a,{id:bhphEventId(),date,amount,method,reference});
+   updated=DalesBHPHPlan.postPayment(a,{id:bhphEventId(),date,amount,method,reference,...bhphActor()});
    if(!confirm('Post simulated '+bhphMethod(method).toLowerCase()+' payment of '+dealMoney(Number(amount))+'?'))return;
   }else if(action==='reverse'&&a){
    if(!confirm('Reverse the most recent unreversed TEST payment?'))return;
-   updated=DalesBHPHPlan.reversePayment(a,{id:bhphEventId(),date:[dealDate(),a.events.at(-1)?.date||'',a.terms.contractDate].sort().at(-1)});
+   updated=DalesBHPHPlan.reversePayment(a,{id:bhphEventId(),date:[dealDate(),a.events.at(-1)?.date||'',a.terms.contractDate].sort().at(-1),...bhphActor()});
   }else return;
   if(updated)dealPayload.bhphTestAccount=updated;if(newReversal)dealPayload.trainingReversal=newReversal;dealDirty=true;dealBusy=true;dealError=false;dealMessage='';render();
   await dealSave();if(epoch===authEpoch)dealMessage=action==='post'?'Test payment recorded. Print its test receipt below.':action==='reverse'?'Test payment reversed.':action==='reverse-deal'?'Training deal canceled; disposition recorded.':'Training account activated.';

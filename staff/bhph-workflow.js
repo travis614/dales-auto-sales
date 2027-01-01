@@ -4,17 +4,18 @@ const bhphMoney=c=>dealMoney(c/100);
 const bhphMethod=m=>m==='terminal'?'External terminal':'Cash';
 function bhphTerms(d,principal){
  const b=d.bhphDraft||{};
- return {principal,annualRate:d.apr,contractDate:d.date,firstDue:d.firstDue,count:d.count,cadence:d.cadence,monthMode:b.monthMode||'anchor',semiDay1:b.semiDay1??'1',semiDay2:b.semiDay2??'15'};
+ return {principal,annualRate:d.apr,contractDate:d.date,firstDue:d.firstDue,paymentAmount:b.paymentAmount??'',cadence:d.cadence,monthMode:b.monthMode||'anchor',semiDay1:b.semiDay1??'1',semiDay2:b.semiDay2??'15'};
 }
 function bhphSchedule(p){
  return '<details class="bhph-schedule"><summary>View full projected schedule ('+p.rows.length+' installments)</summary><div class="tablewrap bhph-scroll"><table class="bhph-table"><thead><tr><th>#</th><th>Due</th><th>Payment</th><th>Principal</th><th>Interest</th><th>Remaining</th></tr></thead><tbody>'+p.rows.map(r=>'<tr><td>'+r.installment+'</td><td>'+esc(r.due)+'</td><td>'+dealMoney(r.payment)+'</td><td>'+dealMoney(r.principal)+'</td><td>'+dealMoney(r.interest)+'</td><td>'+dealMoney(r.balance)+'</td></tr>').join('')+'</tbody></table></div></details>';
 }
 function bhphStat(label,value){return '<div class="bhph-stat"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></div>'}
+function bhphCalculatedCount(){try{return String(dealResults().payment?.rows?.length??'')}catch(e){return ''}}
 function bhphPreview(){
  try{
   const {totals,payment:p}=dealResults();
   if(!p?.rows?.[0]?.due)throw Error('Complete the financing details to calculate the schedule.');
-  return '<div class="grid two">'+bhphStat('Amount financed',dealMoney(totals.amountDue))+bhphStat('Regular payment',dealMoney(p.regularPayment))+bhphStat('Final payment',dealMoney(p.finalPayment))+bhphStat('Projected interest',dealMoney(p.estimatedFinanceCharge))+bhphStat('Total scheduled payments',dealMoney(p.totalPayments))+bhphStat('Final due date',p.rows.at(-1).due)+'</div>'+bhphSchedule(p);
+  return '<div class="grid two">'+bhphStat('Amount financed',dealMoney(totals.amountDue))+bhphStat('Agreed payment amount',dealMoney(p.regularPayment))+bhphStat('Number of installments',String(p.rows.length))+bhphStat('Final payment',dealMoney(p.finalPayment))+bhphStat('Projected interest',dealMoney(p.estimatedFinanceCharge))+bhphStat('Total scheduled payments',dealMoney(p.totalPayments))+bhphStat('Final due date',p.rows.at(-1).due)+'</div>'+bhphSchedule(p);
  }catch(e){return '<p class="muted">'+esc(e.message)+'</p>'}
 }
 function bhphAsOf(a){return [dealDate(),a.terms.contractDate,a.events.at(-1)?.date||''].sort().at(-1)}
@@ -25,7 +26,7 @@ function bhphAccountView(a,asOf){
   const minDate=[a.terms.contractDate,a.events.at(-1)?.date||''].sort().at(-1);
   const postingDate=[asOf,minDate].sort().at(-1);
   return '<div class="inline between"><h3>Training account — '+(closed?'canceled':l.payoffCents===0?'paid off':l.pastDueCents>0?'past due':l.dueNowCents>0?'payment due':'current')+'</h3><label class="field"><span>View balances as of</span><input type="date" id="bhph-asof" min="'+esc(a.terms.contractDate)+'" value="'+esc(asOf)+'"'+disabled+'></label></div>'+
-  '<p class="muted">Account terms: '+esc(a.terms.annualRate)+'% annual interest · '+esc(a.terms.count)+' '+esc(a.terms.cadence)+' payments · first due '+esc(a.terms.firstDue)+'. Rate and terms here are fixed from activation; edit the draft and restart the training account to change them.</p>'+
+  '<p class="muted">Account terms: '+esc(a.terms.annualRate)+'% annual interest · '+esc(p.rows.length)+' '+esc(a.terms.cadence)+' payments · first due '+esc(a.terms.firstDue)+'. Rate and terms here are fixed from activation; edit the draft and restart the training account to change them.</p>'+
   '<div class="grid two">'+bhphStat('Original principal',bhphMoney(p.principalCents))+bhphStat('Remaining principal',bhphMoney(l.principalCents))+bhphStat('Accrued unpaid interest',bhphMoney(l.interestCents))+bhphStat('Simulated payoff',bhphMoney(l.payoffCents))+bhphStat('Total payments received',bhphMoney(l.paidCents))+bhphStat('Due through '+asOf,bhphMoney(l.dueNowCents))+bhphStat('Past due',bhphMoney(l.pastDueCents))+bhphStat('Next scheduled payment',l.nextDue?bhphMoney(l.nextDue.amountCents)+' · '+l.nextDue.date:l.payoffCents?'Residual balance — view payoff':'None')+'</div>'+
   (closed?'<p class="info">Training deal canceled. Payment posting is disabled; prior payments and history are retained.</p>'+(l.cancellation?'<div class="grid two">'+bhphStat('Principal canceled',bhphMoney(l.canceledPrincipalCents))+bhphStat('Interest canceled',bhphMoney(l.canceledInterestCents))+'</div>':'')+'<button data-bhph-action="statement"'+disabled+'>Test statement PDF</button>':'<h3>Record a test payment</h3><p class="muted">Enter a payment already received in cash or on the separate terminal. Do not enter card numbers or bank information.</p><div class="grid two"><label class="field"><span>Payment date</span><input type="date" id="bhph-pay-date" min="'+esc(minDate)+'" value="'+esc(postingDate)+'"'+disabled+'></label><label class="field"><span>Amount ($)</span><input type="number" min="0.01" step="0.01" id="bhph-pay-amount" placeholder="0.00"'+disabled+'></label><label class="field"><span>Payment method</span><select id="bhph-pay-method"'+disabled+'><option value="cash">Cash</option><option value="terminal">External terminal</option></select></label><label class="field"><span>Receipt reference (optional)</span><input id="bhph-pay-reference" maxlength="40" autocomplete="off"'+disabled+'></label></div><div class="inline"><button class="primary" data-bhph-action="post"'+(dealBusy||!l.payoffCents?' disabled':'')+'>Post test payment</button><button data-bhph-action="fill-payoff"'+disabled+'>Use test payoff amount</button><button data-bhph-action="statement"'+disabled+'>Test statement PDF</button><button data-bhph-action="reverse"'+disabled+'>Reverse last test payment</button></div>')+
   '<h3>Test payment history</h3>'+history+bhphSchedule(p)+(closed?'':'<div class="inline"><button data-bhph-action="restart"'+disabled+'>Restart training account from draft</button></div>');
@@ -54,6 +55,7 @@ function bhphNewCancellation(){
  return {id:bhphEventId(),date,reason,disposition,refundStatus,refundCents:refundStatus==='recorded'?DalesBHPHPlan.cents(bhphInput('bhph-refund-amount'),'test refund amount'):0,refundMethod:refundStatus==='recorded'?refundMethod:null};
 }
 function dealBHPHRefresh(){
+ const count=document.getElementById('bhph-installment-count');if(count)count.value=bhphCalculatedCount();
  const el=document.getElementById('bhph-preview');if(!el)return;
  const open=!!el.querySelector('details[open]');el.innerHTML=bhphPreview();if(open&&el.querySelector('details'))el.querySelector('details').open=true;
 }

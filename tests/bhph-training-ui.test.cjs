@@ -7,10 +7,13 @@ test('manager training flow activates, posts, reopens and reverses private test 
  for(const f of ['deal-calculations.js','bhph-plan.js','bhph-workflow.js','deal-manager.js'])vm.runInContext(src(f),context);
  const run=s=>vm.runInContext(s,context);run("function render(){app.innerHTML=dealsPage()} dealDate=()=> '2027-01-01';render()");
  await run('dealOpen("fictional")');
- run("dealSet('owner.name','Fictional Customer');dealSet('financing','in-house');dealSet('fuel','gas');dealSet('mpg',22);dealSet('mpgVerified',true);dealSet('registration','title-only');dealSet('titleOrigin','oregon');dealSet('reconstructed','false');dealSet('apr','12');dealSet('count','24');dealSet('firstDue','2027-02-01');render()");
- assert.match(app.innerHTML,/Activate test account/);assert.match(app.innerHTML,/Regular payment/);
+ run("dealSet('owner.name','Fictional Customer');dealSet('financing','in-house');dealSet('fuel','gas');dealSet('mpg',22);dealSet('mpgVerified',true);dealSet('registration','title-only');dealSet('titleOrigin','oregon');dealSet('reconstructed','false');dealSet('apr','12');dealSet('bhphDraft.paymentAmount','300.00');dealSet('firstDue','2027-02-01');render()");
+ assert.match(app.innerHTML,/Activate test account/);assert.match(app.innerHTML,/Agreed payment amount/);assert.match(app.innerHTML,/Number of installments \(calculated\)/);assert.doesNotMatch(app.innerHTML,/data-deal-field="count"/);
+ const calculated=run('dealResults().payment.rows.length');assert.ok(calculated>0);
+ run("dealSet('bhphDraft.paymentAmount','400.00')");assert.ok(run('dealResults().payment.rows.length')<calculated);
+ run("dealSet('bhphDraft.paymentAmount','300.00');render()");
  const click=async(action,id)=>{const e={target:{closest:s=>s==='[data-bhph-action]'?{dataset:{bhphAction:action,paymentId:id}}:null}};for(const fn of handlers.click)await fn(e)};
- await click('activate');assert.ok(saved.payload.bhphTestAccount);assert.match(app.innerHTML,/Training account — current/);
+ await click('activate');assert.ok(saved.payload.bhphTestAccount);assert.equal(saved.payload.count,String(calculated));assert.equal(saved.payload.bhphTestAccount.terms.count,String(calculated));assert.equal(saved.payload.bhphTestAccount.terms.paymentAmount,'300.00');assert.match(app.innerHTML,/Training account — current/);
  inputs={'#bhph-asof':{value:'2027-02-01'},'#bhph-pay-date':{value:'2027-02-01'},'#bhph-pay-amount':{value:'100.00'},'#bhph-pay-method':{value:'terminal'},'#bhph-pay-reference':{value:'TRAIN-001'}};
  await click('post');assert.equal(saved.payload.bhphTestAccount.events[0].method,'terminal');assert.match(app.innerHTML,/Test receipt/);
  await click('receipt','training-1');assert.equal(download,'Dales-TEST-Receipt.pdf');assert.ok(pdfLines.some(x=>x.includes('TRAINING ONLY')));

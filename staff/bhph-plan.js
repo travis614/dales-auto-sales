@@ -71,24 +71,39 @@
   return Number((BigInt(principal)*BigInt(bps)*BigInt(days)+denominator/2n)/denominator);
  }
  function project(o){
-  const dates=dueDates(o),principal=cents(o.principal,'amount financed'),bps=rate(o.annualRate);
-  let factor=1,pv=0,previous=o.contractDate;
-  for(const due of dates){factor*=1+bps/10000*dayDistance(previous,due)/365;pv+=1/factor;previous=due}
-  const regular=Math.round(principal/pv);
-  if(!Number.isSafeInteger(regular)||regular<=0)throw Error('Payment is too small. Reduce the number of installments.');
+  const byPayment=Object.prototype.hasOwnProperty.call(o,'paymentAmount');
+  const principal=cents(o.principal,'amount financed'),bps=rate(o.annualRate);
+  // New drafts specify a desired payment. Old activated accounts retain fixed-count terms.
+  const dates=dueDates(byPayment?{...o,count:520}:o);
+  let regular,previous=o.contractDate;
+  if(byPayment){
+   if(o.paymentAmount===''||o.paymentAmount==null)throw Error('Enter the agreed payment amount.');
+   regular=cents(o.paymentAmount,'agreed payment amount');
+  }else{
+   let factor=1,pv=0;
+   for(const due of dates){factor*=1+bps/10000*dayDistance(previous,due)/365;pv+=1/factor;previous=due}
+   regular=Math.round(principal/pv);
+   if(!Number.isSafeInteger(regular)||regular<=0)throw Error('Payment is too small. Reduce the number of installments.');
+  }
   let remaining=principal,total=0,finance=0;previous=o.contractDate;
-  const rows=dates.map((due,i)=>{
-   const days=dayDistance(previous,due),charge=interest(remaining,bps,days);
-   const amount=i===dates.length-1?remaining+charge:regular;
-   if(i<dates.length-1&&(amount<=charge||amount>=remaining+charge))throw Error('This date and payment combination does not produce a regular amortizing schedule. Adjust the term or first due date.');
+  const rows=[];
+  for(let i=0;i<dates.length;i++){
+   const due=dates[i],days=dayDistance(previous,due),charge=interest(remaining,bps,days),outstanding=remaining+charge;
+   const amount=byPayment?Math.min(regular,outstanding):i===dates.length-1?outstanding:regular;
+   if(byPayment&&amount<=charge)throw Error('Payment does not cover the accrued interest and reduce principal. Enter a higher payment amount.');
+   if(!byPayment&&i<dates.length-1&&(amount<=charge||amount>=outstanding))throw Error('This date and payment combination does not produce a regular amortizing schedule. Adjust the term or first due date.');
    const paidPrincipal=amount-charge;remaining-=paidPrincipal;total+=amount;finance+=charge;previous=due;
-   return {installment:i+1,due,days,payment:dollars(amount),interest:dollars(charge),principal:dollars(paidPrincipal),balance:dollars(remaining)};
-  });
-  return {regularPayment:dollars(regular),finalPayment:rows.at(-1).payment,estimatedFinanceCharge:dollars(finance),totalPayments:dollars(total),rows,principalCents:principal,rateBps:bps};
+   rows.push({installment:i+1,due,days,payment:dollars(amount),interest:dollars(charge),principal:dollars(paidPrincipal),balance:dollars(remaining)});
+   if(byPayment&&remaining===0)break;
+  }
+  if(remaining!==0)throw Error('This payment would require more than 520 installments. Increase the payment amount or frequency.');
+  return {regularPayment:dollars(regular),finalPayment:rows.at(-1).payment,estimatedFinanceCharge:dollars(finance),totalPayments:dollars(total),installmentCount:rows.length,rows,principalCents:principal,rateBps:bps};
  }
  function createAccount(o){
-  project(o);
-  return {version:1,terms:{principal:String(o.principal),annualRate:String(o.annualRate),contractDate:o.contractDate,firstDue:o.firstDue,count:String(o.count),cadence:o.cadence,monthMode:o.monthMode||'anchor',semiDay1:String(o.semiDay1??'1'),semiDay2:String(o.semiDay2??'15')},events:[]};
+  const p=project(o);
+  const terms={principal:String(o.principal),annualRate:String(o.annualRate),contractDate:o.contractDate,firstDue:o.firstDue,count:String(p.rows.length),cadence:o.cadence,monthMode:o.monthMode||'anchor',semiDay1:String(o.semiDay1??'1'),semiDay2:String(o.semiDay2??'15')};
+  if(Object.prototype.hasOwnProperty.call(o,'paymentAmount'))terms.paymentAmount=p.regularPayment.toFixed(2);
+  return {version:1,terms,events:[]};
  }
  function checkedAccount(a){
   if(!a||a.version!==1||!Array.isArray(a.events)||a.events.length>220)throw Error('Invalid training account.');

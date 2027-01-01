@@ -62,3 +62,43 @@ test('sale cancellation retains history, stops accrual and prevents account post
  assert.throws(()=>pay(canceled,'2027-03-15','10','after-cancel'),/canceled/);
  assert.throws(()=>P.reversePayment(canceled,{id:'undo',date:'2027-03-15'}),/canceled/);
 });
+test('agreed payment derives installment count and a final installment no greater than the agreement',()=>{
+ for(const cadence of ['weekly','biweekly','semimonthly','monthly']){
+  const o={...base,cadence,paymentAmount:'300.00',count:'1'};
+  const p=P.project(o);
+  assert.equal(p.regularPayment,300);assert.equal(p.installmentCount,p.rows.length);
+  assert.ok(p.installmentCount>1);assert.ok(p.finalPayment>0&&p.finalPayment<=300);
+  assert.equal(p.rows.at(-1).balance,0);
+  assert.ok(p.rows.slice(0,-1).every(r=>r.payment===300));
+  assert.equal(p.rows.reduce((n,r)=>n+Math.round(r.principal*100),0),600000);
+  assert.equal(p.rows.reduce((n,r)=>n+Math.round(r.payment*100),0),Math.round(p.totalPayments*100));
+  const a=P.createAccount(o);assert.equal(a.terms.count,String(p.installmentCount));assert.equal(a.terms.paymentAmount,'300.00');
+  assert.deepEqual(P.project(a.terms),p);
+ }
+});
+test('zero rate gives exact installments and remaining cents; large amount gives single payment',()=>{
+ const o={...base,principal:'1000.01',annualRate:'0',paymentAmount:'250'};
+ const p=P.project(o);assert.equal(p.installmentCount,5);assert.equal(p.finalPayment,0.01);assert.equal(p.totalPayments,1000.01);
+ const q=P.project({...o,paymentAmount:'2000'});assert.equal(q.installmentCount,1);assert.equal(q.finalPayment,1000.01);
+ const exact=P.project({...o,principal:'1000'});assert.equal(exact.installmentCount,4);assert.equal(exact.finalPayment,250);
+});
+test('higher payments, lower principal, and frequency recalculate schedule rather than using old count',()=>{
+ const o={...base,paymentAmount:'250',count:'100'};
+ const p=P.project(o);
+ assert.ok(P.project({...o,paymentAmount:'350'}).installmentCount<p.installmentCount);
+ assert.ok(P.project({...o,principal:'4000'}).installmentCount<p.installmentCount);
+ assert.ok(P.project({...o,annualRate:'18'}).installmentCount>=p.installmentCount);
+ assert.ok(P.project({...o,cadence:'weekly'}).installmentCount<p.installmentCount);
+ assert.equal(P.project({...o,count:'1'}).installmentCount,p.installmentCount);
+});
+test('invalid payment, non-amortizing payment or too-long schedule rejected',()=>{
+ for(const amount of ['',null,'0','-10','10.001','5'])assert.throws(()=>P.project({...base,paymentAmount:amount}));
+ assert.throws(()=>P.project({...base,annualRate:'0',paymentAmount:'1.00'}),/more than 520 installments/);
+});
+test('amount-driven account accepts on-time payments to exact zero and old account schedule remains intact',()=>{
+ const pOld=P.project(base);
+ const old=P.createAccount(base);assert.equal(old.terms.paymentAmount,undefined);assert.deepEqual(P.project(old.terms),pOld);
+ let a=P.createAccount({...base,paymentAmount:'450.00'});const p=P.project(a.terms);
+ for(const r of p.rows)a=pay(a,r.due,r.payment.toFixed(2),'amount-fixture-'+r.installment);
+ assert.equal(P.ledger(a,p.rows.at(-1).due).payoffCents,0);
+});

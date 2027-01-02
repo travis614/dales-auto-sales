@@ -21,6 +21,7 @@ jobs:
       changed: ${{ steps.manifest.outputs.changed }}
       complete: ${{ steps.inventory.outputs.complete }}
       fingerprint: ${{ steps.inventory.outputs.fingerprint }}
+      artifact_name: ${{ steps.artifact.outputs.name }}
     env:
       DALES_MERCHANT_STORE_CODE: ${{ vars.DALES_MERCHANT_STORE_CODE }}
       DALES_PUBLIC_MANIFEST: .public-manifest.json
@@ -81,10 +82,15 @@ jobs:
         with:
           path: .public-photo-cache
           key: dales-public-photos-v2-${{ steps.manifest.outputs.photo_hash }}
+      - name: Select deployment artifact name
+        id: artifact
+        if: steps.manifest.outputs.changed == 'true'
+        run: echo "name=github-pages-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v3
         if: steps.manifest.outputs.changed == 'true'
         with:
           path: _site
+          name: ${{ steps.artifact.outputs.name }}
   deploy:
     needs: build
     if: needs.build.outputs.changed == 'true'
@@ -96,6 +102,8 @@ jobs:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact_name }}
       - name: Record successful deployment
         if: needs.build.outputs.complete == 'true'
         id: marker

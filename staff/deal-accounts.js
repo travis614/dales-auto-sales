@@ -1,3 +1,4 @@
+const accountAccess=()=>typeof dealAccess==='function'?dealAccess():identity?.role==='manager';
 /* Manager-only customer lookup over the existing private deal records.
    Search metadata only; the full deal opens separately through its existing authorized flow. */
 const dealAccountProjection=[
@@ -72,10 +73,10 @@ function dealAccountsRefreshResults(){
  const node=document.getElementById('deal-account-results');if(node)node.innerHTML=dealAccountsResults();
 }
 async function dealAccountsEnter(query='',filter='all'){
- if(view!=='deals'||identity?.role!=='manager')return;
+ if(view!=='deals'||!accountAccess())return;
  const epoch=authEpoch,generation=dealDirectory.generation+1;
  dealDirectory={open:true,rows:[],query,filter,loading:true,error:'',limited:false,generation};render();
- const stillCurrent=()=>epoch===authEpoch&&dealDirectory.generation===generation&&dealDirectory.open&&identity?.role==='manager'&&view==='deals';
+ const stillCurrent=()=>epoch===authEpoch&&dealDirectory.generation===generation&&dealDirectory.open&&accountAccess()&&view==='deals';
  try{
   const rows=[],batch=200,limit=10000;
   for(let i=0;i<limit;i+=batch){
@@ -90,15 +91,15 @@ async function dealAccountsEnter(query='',filter='all'){
  finally{if(stillCurrent()){dealDirectory.loading=false;render()}}
 }
 app.addEventListener('input',e=>{
- if(view!=='deals'||identity?.role!=='manager'||!dealAccountsIsOpen()||dealBusy||e.target.id!=='deal-account-search')return;
+ if(view!=='deals'||!accountAccess()||!dealAccountsIsOpen()||dealBusy||e.target.id!=='deal-account-search')return;
  dealDirectory.query=e.target.value;dealAccountsRefreshResults();
 });
 app.addEventListener('change',e=>{
- if(view!=='deals'||identity?.role!=='manager'||!dealAccountsIsOpen()||dealBusy||e.target.id!=='deal-account-filter')return;
+ if(view!=='deals'||!accountAccess()||!dealAccountsIsOpen()||dealBusy||e.target.id!=='deal-account-filter')return;
  dealDirectory.filter=e.target.value;dealAccountsRefreshResults();
 });
 app.addEventListener('click',async e=>{
- const b=e.target.closest('[data-accounts-action]');if(!b||view!=='deals'||identity?.role!=='manager'||dealBusy||dealCurrent)return;
+ const b=e.target.closest('[data-accounts-action]');if(!b||view!=='deals'||!accountAccess()||dealBusy||dealCurrent)return;
  const action=b.dataset.accountsAction;
  if(action==='intake'){dealAccountsReset();render()}
  else if(action==='directory'&&!dealAccountsIsOpen())await dealAccountsEnter();

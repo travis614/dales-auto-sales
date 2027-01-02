@@ -43,18 +43,18 @@ function dealClearPrint(){if(dealPrintFrame){dealPrintFrame.remove();dealPrintFr
 async function dealPrintPDF(bytes,file,title,epoch){
  // Browser-local PDF.js rasterizes even the official form. Native browser print is then called once.
  // No external scripts, no remote rendering, no customer data leaves the device.
- dealClearPrint();if(epoch!==authEpoch||identity?.role!=='manager')return false;
+ dealClearPrint();if(epoch!==authEpoch||!dealAccess())return false;
  try{
   const pdfjs=await import('/staff/vendor/pdfjs/pdf.min.mjs');
-  if(epoch!==authEpoch||identity?.role!=='manager')return false;
+  if(epoch!==authEpoch||!dealAccess())return false;
   pdfjs.GlobalWorkerOptions.workerSrc='/staff/vendor/pdfjs/pdf.worker.min.mjs';
   const task=pdfjs.getDocument({data:new Uint8Array(bytes),isEvalSupported:false,useWasm:false,useSystemFonts:true,disableFontFace:false,enableXfa:false});dealPrintTask=task;
   const pdf=await task.promise;
-  if(epoch!==authEpoch||identity?.role!=='manager'||task!==dealPrintTask)return false;
+  if(epoch!==authEpoch||!dealAccess()||task!==dealPrintTask)return false;
   const frame=document.createElement('iframe');frame.title='Private deal print packet';frame.setAttribute('aria-hidden','true');frame.style.cssText='position:fixed;left:-12000px;top:0;width:816px;height:1056px;border:0';document.body.append(frame);dealPrintFrame=frame;const doc=frame.contentDocument;
   doc.open();doc.write('<!doctype html><html><head><title>Dales Auto Sales paperwork</title><style>@page{size:letter;margin:0}html,body{margin:0;padding:0;background:white}.paper{width:8.5in;height:11in;display:flex;align-items:center;justify-content:center;page-break-after:always;break-after:page;overflow:hidden}.paper:last-child{page-break-after:auto;break-after:auto}canvas{display:block;max-width:100%;max-height:100%;object-fit:contain}</style></head><body></body></html>');doc.close();
-  for(let i=1;i<=pdf.numPages;i++){if(epoch!==authEpoch||identity?.role!=='manager'||task!==dealPrintTask)return false;const page=await pdf.getPage(i),viewport=page.getViewport({scale:2}),canvas=doc.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);const paper=doc.createElement('div');paper.className='paper';const fit=Math.min(816/canvas.width,1056/canvas.height);canvas.style.width=(canvas.width*fit)+'px';canvas.style.height=(canvas.height*fit)+'px';paper.append(canvas);doc.body.append(paper);await page.render({canvas,canvasContext:canvas.getContext('2d'),viewport,background:'white'}).promise;page.cleanup()}
-  if(epoch!==authEpoch||identity?.role!=='manager'||task!==dealPrintTask)return false;
+  for(let i=1;i<=pdf.numPages;i++){if(epoch!==authEpoch||!dealAccess()||task!==dealPrintTask)return false;const page=await pdf.getPage(i),viewport=page.getViewport({scale:2}),canvas=doc.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);const paper=doc.createElement('div');paper.className='paper';const fit=Math.min(816/canvas.width,1056/canvas.height);canvas.style.width=(canvas.width*fit)+'px';canvas.style.height=(canvas.height*fit)+'px';paper.append(canvas);doc.body.append(paper);await page.render({canvas,canvasContext:canvas.getContext('2d'),viewport,background:'white'}).promise;page.cleanup()}
+  if(epoch!==authEpoch||!dealAccess()||task!==dealPrintTask)return false;
   frame.contentWindow.addEventListener('afterprint',()=>{if(dealPrintFrame===frame)dealClearPrint()},{once:true});frame.contentWindow.focus();frame.contentWindow.print();return true;
- }catch(e){dealClearPrint();if(epoch===authEpoch&&identity?.role==='manager'){dealShowPDF(bytes,file,title);return false}return false}
+ }catch(e){dealClearPrint();if(epoch===authEpoch&&dealAccess()){dealShowPDF(bytes,file,title);return false}return false}
 }

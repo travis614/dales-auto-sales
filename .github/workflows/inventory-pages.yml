@@ -15,7 +15,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    outputs:
+      changed: ${{ steps.inventory.outputs.changed }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,14 +31,17 @@ jobs:
           cp -R index.html logo.png favicon.png CNAME robots.txt sitemap.xml inventory staff checkin _site/
           touch _site/.nojekyll
       - name: Build public vehicle pages and sitemap
+        id: inventory
         env:
           DALES_MERCHANT_STORE_CODE: ${{ vars.DALES_MERCHANT_STORE_CODE }}
         run: node scripts/build-inventory.mjs _site
       - uses: actions/upload-pages-artifact@v3
+        if: steps.inventory.outputs.changed == 'true'
         with:
           path: _site
   deploy:
     needs: build
+    if: needs.build.outputs.changed == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

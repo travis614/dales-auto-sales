@@ -1,4 +1,4 @@
-/* Private original vehicle photographs. No data URLs in inspection JSON or public site. */
+/* Private inspection photographs, optimized locally unless original quality is selected. */
 const photoBucket='dales-preinspection-photos';
 const photoTypes={
  jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',
@@ -13,7 +13,7 @@ function photoReset(){
 }
 function photoState(id){
  if(photoOwner!==identity?.id){photoReset();photoOwner=identity?.id||null}
- if(!photoStates.has(id))photoStates.set(id,{id,owner:photoOwner,files:[],previews:new Map(),category:'General',attempted:false,loading:false,uploading:false,removing:false,message:'',error:false});
+ if(!photoStates.has(id))photoStates.set(id,{id,owner:photoOwner,files:[],previews:new Map(),category:'General',keepOriginal:false,attempted:false,loading:false,uploading:false,removing:false,message:'',error:false});
  return photoStates.get(id);
 }
 function photoStillAuthorized(s){return identity?.id===s.owner&&photoStates.get(s.id)===s&&!!sb}
@@ -26,6 +26,27 @@ function photoType(file){
  if(!type||type==='application/octet-stream')return {ext,type:guess};
  if(type===guess||(['heic','heif'].includes(ext)&&['image/heic','image/heif','image/heic-sequence','image/heif-sequence'].includes(type)))return {ext,type};
  return null;
+}
+// Keep small files, PNG diagrams and HEIC/HEIF originals unchanged. The operator
+// may explicitly retain a full-resolution original for condition evidence.
+async function photoPrepare(file,kind,keepOriginal=false){
+ if(keepOriginal||file.size<=750*1024||!['image/jpeg','image/webp'].includes(kind.type))return {file,kind};
+ let img;
+ try{
+  try{img=await createImageBitmap(file)}catch{
+   const url=URL.createObjectURL(file);
+   try{img=await new Promise((resolve,reject)=>{const i=new Image();i.onload=()=>resolve(i);i.onerror=reject;i.src=url})}finally{URL.revokeObjectURL(url)}
+  }
+  const scale=Math.min(1,2400/Math.max(img.width,img.height)),canvas=document.createElement('canvas');
+  canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));
+  const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.88));
+  if(blob&&blob.type==='image/jpeg'&&blob.size>0&&blob.size<file.size*.85){
+   return {file:new File([blob],file.name.replace(/\.[^.]+$/,'.jpg'),{type:'image/jpeg',lastModified:file.lastModified}),kind:{ext:'jpg',type:'image/jpeg'}};
+  }
+ }catch{/* Unsupported decoding or compression failure: upload the original. */}
+ finally{img?.close?.()}
+ return {file,kind};
 }
 function photoPath(s,f,kind){
  const stem=String(f.name).replace(/\.[^.]*$/,'').normalize('NFKD').replace(/[^A-Za-z0-9_-]+/g,'-').slice(0,90)||'photo';
@@ -43,8 +64,8 @@ function photoCardMarkup(s,r){
  const showImage=p?.url&&!['heic','heif'].includes(type);
  return '<article class="photo-tile">'+(showImage?'<a href="'+esc(p.url)+'" target="_blank" rel="noopener noreferrer"><img loading="lazy" src="'+esc(p.url)+'" alt="'+esc(display)+'"></a>':'<div class="photo-placeholder">'+(p?.busy?'Loading preview…':p?.url?'Original ready to download':(['heic','heif'].includes(type)?'HEIC / HEIF photo':'Photo stored privately'))+'</div>')+'<div class="photo-tile-body"><strong class="photo-filename" title="'+esc(display)+'">'+esc(display)+'</strong><small class="muted">'+esc([f.created_at?new Date(f.created_at).toLocaleString():'',photoSize(f.metadata?.size)].filter(Boolean).join(' · '))+'</small>'+(p?.error?'<small class="error">'+esc(p.error)+'</small>':'')+'<div class="inline photo-actions">'+(!showImage&&!['heic','heif'].includes(type)?'<button data-photo="preview" data-name="'+esc(f.name)+'" '+(p?.busy?'disabled':'')+'>Preview</button>':'')+'<button data-photo="download" data-name="'+esc(f.name)+'" '+(p?.busy?'disabled':'')+'>Download</button>'+(identity?.role==='manager'?'<button class="danger" data-photo="remove" data-name="'+esc(f.name)+'" '+(s.uploading||s.removing?'disabled':'')+'>Remove</button>':'')+'</div></div></article>';
  }).join('');
- return '<div class="inline between"><h2>Pre-inspection photos</h2><span class="pill '+(s.files.length?'ok':'')+'">'+s.files.length+' photo'+(s.files.length!==1?'s':'')+'</span></div><p class="muted">Capture the condition of the vehicle before repairs or cleaning. Original files are stored with this inspection and available to authorized staff on any device.</p>'+notice+
- (!ready?'<div class="info">Wait for the initial inspection to save centrally before uploading photos.</div>':lockedRecord()?'<div class="info">Retail-approved inspection — a manager must add or remove photos.</div>':'<div class="photo-toolbar"><div class="field"><label for="photoCategory">Photo category</label><select id="photoCategory" '+(s.uploading?'disabled':'')+'>'+photoCategories.map(c=>'<option '+(c===s.category?'selected':'')+'>'+esc(c)+'</option>').join('')+'</select></div><div class="inline"><button class="primary" data-photo="choose" '+(disabled?'disabled':'')+'>Upload photos</button><button data-photo="camera" '+(disabled?'disabled':'')+'>Take photo</button></div></div><input hidden type="file" id="photoFiles" '+fileInput+' multiple><input hidden type="file" id="photoCamera" '+fileInput+' capture="environment"><p class="muted">JPG, PNG, WebP or HEIC/HEIF · up to 20 MB per photo.</p>')+
+ return '<div class="inline between"><h2>Pre-inspection photos</h2><span class="pill '+(s.files.length?'ok':'')+'">'+s.files.length+' photo'+(s.files.length!==1?'s':'')+'</span></div><p class="muted">Capture the condition of the vehicle before repairs or cleaning. Photos are stored privately with this inspection and are available to authorized staff on any device.</p>'+notice+
+ (!ready?'<div class="info">Wait for the initial inspection to save centrally before uploading photos.</div>':lockedRecord()?'<div class="info">Retail-approved inspection — a manager must add or remove photos.</div>':'<div class="photo-toolbar"><div class="field"><label for="photoCategory">Photo category</label><select id="photoCategory" '+(s.uploading?'disabled':'')+'>'+photoCategories.map(c=>'<option '+(c===s.category?'selected':'')+'>'+esc(c)+'</option>').join('')+'</select></div><div class="inline"><button class="primary" data-photo="choose" '+(disabled?'disabled':'')+'>Upload photos</button><button data-photo="camera" '+(disabled?'disabled':'')+'>Take photo</button></div></div><input hidden type="file" id="photoFiles" '+fileInput+' multiple><input hidden type="file" id="photoCamera" '+fileInput+' capture="environment"><label class="inline"><input type="checkbox" id="photoKeepOriginal" '+(s.keepOriginal?'checked ':'')+(s.uploading?'disabled':'')+'> Keep full-resolution original</label><p class="muted">Large JPG and WebP photos are optimized automatically unless original quality is selected. Use original quality when fine details need to be preserved. JPG, PNG, WebP or HEIC/HEIF · up to 20 MB per photo.</p>')+
  '<div class="inline between"><h3>Saved photos</h3><button class="ghost" data-photo="refresh" '+(!ready||s.loading||s.uploading?'disabled':'')+'>Refresh photos</button></div>'+(s.loading?'<p class="muted">Loading stored photos…</p>':'')+(files?'<div class="photo-grid">'+files+'</div>':!s.loading?'<p class="muted">No pre-inspection photos uploaded yet.</p>':'');
 }
 function photoSyncUI(){
@@ -77,9 +98,9 @@ async function photoRefresh(s){
   s.files=files;
  }catch(e){s.message='Could not list photos: '+(e.message||'Storage connection failed');s.error=true}
  finally{s.loading=false;photoSyncUI()}
- // Load small thumbnails automatically; large originals and HEIC remain on-demand.
+ // Preview one small photo automatically; all other photos are fetched only on request.
  if(photoDisplayed===s.id&&photoStillAuthorized(s)){
-  for(const f of s.files.filter(f=>f.metadata?.size>0&&f.metadata.size<=3*1048576&&!/\.(heic|heif)$/i.test(f.name)).slice(0,6)){
+  for(const f of s.files.filter(f=>f.metadata?.size>0&&f.metadata.size<=750*1024&&!/\.(heic|heif)$/i.test(f.name)).slice(0,1)){
     if(photoDisplayed!==s.id||!photoStillAuthorized(s))break;
     if(!s.previews.has(f.name))await photoPreview(s,f.name);
   }
@@ -98,20 +119,22 @@ async function photoPreview(s,name){
 }
 async function photoUpload(s,files){
  if(s.uploading||s.loading||!photoStillAuthorized(s)||!revisions[s.id]||pending[s.id]?.conflict||view!=='edit'||current?.id!==s.id||lockedRecord())return;
- s.uploading=true;s.error=false;photoActiveOps++;let saved=0,failures=[];
+ s.uploading=true;s.error=false;photoActiveOps++;let saved=0,failures=[];const keepOriginal=s.keepOriginal;
  try{
   for(const f of files){
    if(!photoStillAuthorized(s))break;
    if(!f.size||f.size>20*1048576){failures.push(f.name+': file must be 1 byte to 20 MB');continue}
    const kind=photoType(f);if(!kind){failures.push(f.name+': unsupported image type');continue}
    s.message='Uploading '+(saved+failures.length+1)+' of '+files.length+' photos…';photoSyncUI();
-   const path=photoPath(s,f,kind);
    try{
-    const {error}=await sb.storage.from(photoBucket).upload(path,f,{contentType:kind.type,upsert:false,cacheControl:'0'});
+    const prepared=await photoPrepare(f,kind,keepOriginal);
+    if(!photoStillAuthorized(s))break;
+    const path=photoPath(s,prepared.file,prepared.kind);
+    const {error}=await sb.storage.from(photoBucket).upload(path,prepared.file,{contentType:prepared.kind.type,upsert:false,cacheControl:'0'});
     if(error)throw error;saved++;
     if(photoStillAuthorized(s)){
       const name=path.split('/')[1];
-      if(photoDisplayed===s.id)s.previews.set(name,{busy:false,error:'',url:URL.createObjectURL(f)});
+      if(photoDisplayed===s.id)s.previews.set(name,{busy:false,error:'',url:URL.createObjectURL(prepared.file)});
     }
    }catch(e){failures.push(f.name+': '+(e.message||'Upload failed'))}
   }
@@ -125,6 +148,7 @@ async function photoUpload(s,files){
 app.addEventListener('change',e=>{
  const t=e.target;if(!identity||view!=='edit'||!current||current.step!==0)return;
  if(t.id==='photoCategory'){photoState(current.id).category=t.value;return}
+ if(t.id==='photoKeepOriginal'){photoState(current.id).keepOriginal=t.checked;return}
  if(['photoFiles','photoCamera'].includes(t.id)){const files=Array.from(t.files||[]);t.value='';if(files.length)void photoUpload(photoState(current.id),files)}
 });
 app.addEventListener('click',async e=>{

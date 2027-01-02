@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createHash } from 'node:crypto';
 
 const origin='https://dealsatdales.com';
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -40,17 +41,47 @@ export function feed(rows,storeCode=''){
  const lines=rows.filter(d=>vin.test(d.vehicle.vin.toUpperCase())&&hasMiles(d.vehicle.mileage)&&d.photos.length&&/^\d{4}$/.test(d.vehicle.year)).map(d=>[d.id,d.vehicle.vin.toUpperCase(),title(d.vehicle),d.vehicle.make,d.vehicle.model,d.vehicle.year,'used',d.vehicle.mileage+' miles',d.price.toFixed(2)+' USD','in stock',photoUrl(d,d.photos[0]),url(d),storeCode,'in_store']);
  return [fields,...lines].map(r=>r.map(s=>String(s).replace(/[\t\r\n]/g,' ')).join('\t')).join('\n')+'\n';
 }
+export const validJPEG=bytes=>!!bytes&&bytes.length>=4&&bytes.length<=8388608&&bytes[0]===255&&bytes[1]===216;
+export function inventoryFingerprint(rows,sourceVersion,storeCode=''){
+ return createHash('sha256').update(JSON.stringify({sourceVersion,storeCode,rows:rows.map(sanitize)})).digest('hex');
+}
+// Only already-public, immutable UUID-named sale photos may be reused.
+// Never request inspection, customer or draft files from the public website.
+export async function publicPhoto(id,n,{download,fetcher=fetch,stats={reused:0,downloaded:0}}){
+ if(!uuid.test(id)||!photoName.test(n))throw Error('Invalid public photo path');
+ try{
+  const r=await fetcher(origin+'/inventory/images/'+id+'/'+n,{redirect:'error',signal:AbortSignal.timeout(10000)});
+  if(r.ok&&/^image\/jpeg(?:;|$)/i.test(r.headers.get('content-type')||'')&&Number(r.headers.get('content-length')||0)<=8388608){
+   const bytes=Buffer.from(await r.arrayBuffer());
+   if(validJPEG(bytes)){stats.reused++;return bytes}
+  }
+ }catch{/* Missing or inaccessible previous deployment: read from the public API instead. */}
+ const bytes=await download(id,n);
+ if(!validJPEG(bytes))throw Error('Not a valid JPEG');
+ stats.downloaded++;return bytes;
+}
+export async function alreadyPublished(fingerprint,{fetcher=fetch,nonce=Date.now()}={}){
+ try{
+  const r=await fetcher(origin+'/inventory/deployment-version.json?check='+encodeURIComponent(nonce),{cache:'no-store',headers:{'Cache-Control':'no-cache'},redirect:'error',signal:AbortSignal.timeout(10000)});
+  if(!r.ok)return false;
+  const version=await r.json();
+  return version.complete===true&&version.fingerprint===fingerprint;
+ }catch{return false}
+}
 export async function renderSite(rows,{out,photo,storeCode='',root='.'}){
  const detailTemplate=await fs.readFile(path.join(root,'inventory/vehicle/index.html'),'utf8');
  const catalogTemplate=await fs.readFile(path.join(root,'inventory/index.html'),'utf8');
  const clean=rows.map(sanitize);
  await fs.mkdir(path.join(out,'inventory/vehicle'),{recursive:true});
- for(const d of clean){
-  const valid=[];
-  for(const n of d.photos){try{const bytes=await photo(d.id,n);if(!bytes||bytes[0]!==255||bytes[1]!==216||bytes.length>8388608)throw Error('Not a valid JPEG');const dest=path.join(out,'inventory/images',d.id,n);await fs.mkdir(path.dirname(dest),{recursive:true});await fs.writeFile(dest,bytes);valid.push(n)}catch{console.warn('Published photo unavailable: '+d.id+'/'+n)}}
+ let next=0;
+ async function worker(){
+ for(let i;(i=next++)<clean.length;){
+  const d=clean[i],valid=[];
+  for(const n of d.photos){try{const bytes=await photo(d.id,n);if(!validJPEG(bytes))throw Error('Not a valid JPEG');const dest=path.join(out,'inventory/images',d.id,n);await fs.mkdir(path.dirname(dest),{recursive:true});await fs.writeFile(dest,bytes);valid.push(n)}catch{console.warn('Published photo unavailable: '+d.id+'/'+n)}}
   d.photos=valid;
   const dest=path.join(out,'inventory/vehicle',d.id,'index.html');await fs.mkdir(path.dirname(dest),{recursive:true});await fs.writeFile(dest,detail(d,detailTemplate));
- }
+ }}
+ await Promise.all(Array.from({length:Math.min(clean.length,6)},()=>worker()));
  await fs.writeFile(path.join(out,'inventory/index.html'),catalog(clean,catalogTemplate));
  await fs.writeFile(path.join(out,'inventory/published.js'),'window.DALES_PUBLISHED='+json(Object.fromEntries(clean.map(d=>[d.id,d.photos])))+';\n');
  await fs.writeFile(path.join(out,'sitemap.xml'),sitemap(clean));
@@ -66,13 +97,26 @@ async function main(){
  async function get(endpoint,options={}){const r=await fetch(config.url+endpoint,{...options,headers:{...headers,...options.headers},signal:AbortSignal.timeout(30000)});if(!r.ok)throw Error('Public API request failed: '+r.status);return r;}
  const rows=[];
  for(let offset=0;;offset+=100){const data=await (await get('/rest/v1/dales_public_inventory?select=id,vehicle,price,headline,description,features,guarantee,photos,published_at&order=published_at.desc,id.asc&limit=100&offset='+offset)).json();rows.push(...data);if(data.length<100)break;}
- const out=process.argv[2]||'_site';
- await renderSite(rows,{out,storeCode:process.env.DALES_MERCHANT_STORE_CODE||'',photo:async(id,n)=>{
+ const out=process.argv[2]||'_site',storeCode=process.env.DALES_MERCHANT_STORE_CODE||'';
+ const fingerprint=inventoryFingerprint(rows,process.env.GITHUB_SHA||'local',storeCode);
+ async function output(changed){if(process.env.GITHUB_OUTPUT)await fs.appendFile(process.env.GITHUB_OUTPUT,'changed='+changed+'\n')}
+ if(process.env.GITHUB_EVENT_NAME==='schedule'&&await alreadyPublished(fingerprint)){
+  console.log('No public inventory or site changes; skipping image downloads and deployment.');
+  await output(false);return;
+ }
+ const stats={reused:0,downloaded:0};
+ const download=async(id,n)=>{
   const legacy=await (await get('/rest/v1/dales_legacy_sale_photos?select=jpeg_base64&inventory_id=eq.'+id+'&file_name=eq.'+n)).json();
   if(legacy.length)return Buffer.from(legacy[0].jpeg_base64,'base64');
   const signed=await (await get('/storage/v1/object/sign/dales-sale-photos/'+id+'/'+n,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expiresIn:120})})).json();
   if(typeof signed.signedURL!=='string'||!signed.signedURL.startsWith('/object/sign/'))throw Error('Invalid signed photo URL');
   return Buffer.from(await (await get('/storage/v1'+signed.signedURL)).arrayBuffer());
- }});
+ };
+ const clean=await renderSite(rows,{out,storeCode,photo:(id,n)=>publicPhoto(id,n,{download,stats})});
+ const complete=clean.every((d,i)=>d.photos.length===sanitize(rows[i]).photos.length);
+ await fs.writeFile(path.join(out,'inventory/deployment-version.json'),JSON.stringify({fingerprint,complete})+'\n');
+ console.log('Public photos reused from website: '+stats.reused+'; downloaded from Supabase: '+stats.downloaded+'.');
+ if(!complete)console.warn('Some published photos unavailable; next scheduled check will retry.');
+ await output(true);
 }
 if(import.meta.url===pathToFileURL(process.argv[1]||'').href)await main();

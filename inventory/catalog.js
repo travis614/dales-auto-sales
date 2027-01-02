@@ -22,7 +22,13 @@ function contactLinks(){return '<div class="contact-buttons"><a href="tel:+15416
 async function imagesFor(rows,all=false){
  const paths=rows.flatMap(d=>(all?d.photos:d.photos.slice(0,1)).map(n=>d.id+'/'+n));
  const map={};for(const p of paths){const [id,n]=p.split('/');const u=indexedImage(id,n);if(u)map[p]=u}
- if(rows.length){for(let i=0;i<rows.length;i+=50){const {data,error}=await catalogDb.from('dales_legacy_sale_photos').select('inventory_id,file_name,jpeg_base64').in('inventory_id',rows.slice(i,i+50).map(d=>d.id));if(!error)for(const x of data||[]){const path=x.inventory_id+'/'+x.file_name;if(paths.includes(path)&&!map[path])map[path]='data:image/jpeg;base64,'+x.jpeg_base64}}}
+ // If a published static image exists, do not download its base64 original again.
+ const missing=paths.filter(p=>!map[p]);
+ for(let i=0;i<missing.length;i+=40){
+  const batch=missing.slice(i,i+40),ids=[...new Set(batch.map(p=>p.split('/')[0]))],names=batch.map(p=>p.split('/')[1]);
+  const {data,error}=await catalogDb.from('dales_legacy_sale_photos').select('inventory_id,file_name,jpeg_base64').in('inventory_id',ids).in('file_name',names);
+  if(!error)for(const x of data||[]){const p=x.inventory_id+'/'+x.file_name;if(batch.includes(p)&&!map[p])map[p]='data:image/jpeg;base64,'+x.jpeg_base64}
+ }
  const remaining=paths.filter(p=>!map[p]);for(let i=0;i<remaining.length;i+=80){const {data,error}=await catalogDb.storage.from(publicBucket).createSignedUrls(remaining.slice(i,i+80),600);if(error)continue;for(const x of data||[])if(x.path&&x.signedUrl)map[x.path]=x.signedUrl}return map;
 }
 function catalogLayout(){

@@ -1,6 +1,6 @@
 /* Browser-local Oregon DMV form fill. Requires locally vendored PDFLib 1.17.1
    and the official blank Form 735-226, rev 4-26. No customer data sent to external services.
-   Fields requiring certification or DMV use must remain unsigned/unfilled. */
+   Dealer fee amounts are completed; official certifications remain unsigned/unfilled. */
 (function(root,factory){
   const api=factory();
   if(typeof module==='object'&&module.exports)module.exports=api;
@@ -11,7 +11,7 @@
   function date(s){if(!s)return '';const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s);if(!m||!Number.isFinite(Date.parse(s)))throw new Error('Use a valid date.');return m[2]+'/'+m[3]+'/'+m[1];}
   const city=a=>[a?.city,[a?.state,a?.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
   const phone=s=>{const n=String(s||'').replace(/\D/g,'');if(!n)return ['',''];if(n.length!==10)throw new Error('Enter a 10-digit telephone number.');return [n.slice(0,3),n.slice(3,6)+'-'+n.slice(6)];};
-  async function fill(pdfLib, blankBytes, d,{sample=false}={}){
+  async function fill(pdfLib, blankBytes, d,{sample=false,feeBreakdown}={}){
     if(!pdfLib?.PDFDocument)throw new Error('PDF form library unavailable.');
     if(!sample&&!/^[A-HJ-NPR-Z0-9]{17}$/.test(String(d.vehicle?.vin||'').toUpperCase()))throw new Error('Verify full VIN before generating the title application.');
     if(!d.owner?.name||!d.owner?.address?.street||!d.owner?.address?.city||!d.owner?.address?.state||!d.owner?.address?.zip||(!sample&&!d.owner?.address?.county))throw new Error('Complete the primary owner name and residence address.');
@@ -24,7 +24,27 @@
     const a=d.owner.address, m=d.owner.mailing, v=d.vehicle;
     if(!sample||/^[A-HJ-NPR-Z0-9]{17}$/.test(String(v.vin||'').toUpperCase()))t('vin',String(v.vin).toUpperCase());t('Oregon Title #',d.oregonTitleNumber);t('Present Oregon Plate #',d.presentOregonPlate);
     t('Year',v.year);t('Make',v.make);t('Style',v.bodyStyle);t('DEALER NUMBER',dealer.number);
-    if(d.dealerSubmits===true)check('DEALER TRANS');
+    if(d.dealerSubmits===true){
+      check('DEALER TRANS');
+      if(!feeBreakdown)throw Error('Calculate the Form 226 dealer fee breakdown before printing.');
+      // The official 4-26 PDF fee boxes have no AcroForm widgets. Draw the
+      // calculated amounts inside their existing cells; keep other fields editable.
+      const page=pdf.getPage(0),font=await pdf.embedFont(pdfLib.StandardFonts.Helvetica);
+      const baselines={title:23,vin:47,late:70,registration:94,county:119,replacement:143,transfer:167,total:201};
+      const amounts={...feeBreakdown.boxes,total:feeBreakdown.total};
+      for(const [key,top] of Object.entries(baselines)){
+        const n=amounts[key];
+        if(!Number.isSafeInteger(n)||n<0)throw Error('Invalid Form 226 fee amount.');
+        if(!n&&key!=='total')continue;
+        const val='$'+(n/100).toFixed(2);
+        const size=Math.min(10,51/font.widthOfTextAtSize(val,1));
+        page.drawText(val,{x:602-font.widthOfTextAtSize(val,size),y:792-top-2,size,font});
+      }
+      if(feeBreakdown.newPlates){
+        const val='New plates included in REG/REN: $'+(feeBreakdown.newPlates/100).toFixed(2);
+        page.drawText(val,{x:327,y:740,size:8,font});
+      }
+    }
     const fuelFields={gas:'GAS',diesel:'DIESEL',hybrid:'HYBRID','plug-in-hybrid':'PLUGIN_HYBRID',electric:'ELECTRIC',propane:'PROPANE','natural-gas':'NATURAL_GAS','flex-fuel':'FLEX_FUEL',other:'OTHER'};
     if(!fuelFields[d.fuel])throw new Error('Confirm DMV fuel type.');
     check(fuelFields[d.fuel]);if(d.fuel==='other')t('OTHER:',d.fuelDescription);
@@ -47,7 +67,7 @@
     const [ac,num]=phone(d.owner.phone);t('20 Area Code',ac);t('20 Phone #',num);
     // Email_Address is part of the voluntary military benefit request on page 2,
     // not general contact information. Never populate it from customer email.
-    // No signatures, odometer certification, VIN inspection initials, or DMV fee boxes.
+    // No signatures, odometer certification, VIN inspection initials, or official certification fields.
     // Keep editable AcroForm fields and avoid embedding any customer data in URLs.
     const names=pdf.catalog.get(pdfLib.PDFName.of('Names'));
     if(names){const dict=pdf.context.lookup(names);if(dict?.delete)dict.delete(pdfLib.PDFName.of('JavaScript'));}

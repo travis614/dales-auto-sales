@@ -86,3 +86,22 @@ test('public catalog skips legacy database reads for photos already published',a
  const map=await vm.runInContext('imagesFor(rows)',context);
  assert.equal(map[id+'/'+photo],'/inventory/images/'+id+'/'+photo);assert.equal(reads,0);assert.equal(signs,0);
 });
+
+test('public photo cache avoids network reads, prunes old photos, and changes only when photo paths change',async()=>{
+ const {photoFingerprint,prunePhotoCache}=await import('../scripts/build-inventory.mjs');
+ const cacheDir=await fs.mkdtemp(path.join(os.tmpdir(),'dales-photos-'));
+ try{
+  const jpeg=Buffer.from([255,216,255,217]),stats={reused:0,downloaded:0,cached:0};
+  const offline=async()=>{throw Error('No website connection')};
+  let requests=0;const download=async()=>{requests++;return jpeg};
+  assert.deepEqual(await publicPhoto(id,photo,{download,fetcher:offline,cacheDir,stats}),jpeg);
+  assert.deepEqual(await publicPhoto(id,photo,{download:async()=>{throw Error('No duplicate storage reads')},fetcher:offline,cacheDir,stats}),jpeg);
+  assert.equal(requests,1);assert.equal(stats.cached,1);
+  assert.equal(photoFingerprint([row]),photoFingerprint([{...row,price:13000}]));
+  assert.notEqual(photoFingerprint([row]),photoFingerprint([]));
+  await prunePhotoCache(cacheDir,[row]);
+  assert.equal((await fs.readFile(path.join(cacheDir,id,photo))).length,4);
+  await prunePhotoCache(cacheDir,[]);
+  assert.deepEqual(await fs.readdir(cacheDir),[]);
+ }finally{await fs.rm(cacheDir,{recursive:true,force:true})}
+});

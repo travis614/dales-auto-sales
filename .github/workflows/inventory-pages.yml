@@ -9,6 +9,7 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  deployments: read
 concurrency:
   group: github-pages
   cancel-in-progress: false
@@ -17,7 +18,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
-      changed: ${{ steps.inventory.outputs.changed }}
+      changed: ${{ steps.manifest.outputs.changed }}
+      complete: ${{ steps.inventory.outputs.complete }}
+      fingerprint: ${{ steps.inventory.outputs.fingerprint }}
+    env:
+      DALES_MERCHANT_STORE_CODE: ${{ vars.DALES_MERCHANT_STORE_CODE }}
+      DALES_PUBLIC_MANIFEST: .public-manifest.json
+      DALES_PUBLIC_PHOTO_CACHE: .public-photo-cache
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,18 +32,57 @@ jobs:
           node-version: '22'
       - name: Test public inventory build
         run: node --test tests/inventory-seo.test.mjs
+      # Exact deployment ID avoids an outdated marker when a listing is changed
+      # and then reverted. Failed or unmarked deployments are retried.
+      - name: Identify latest Pages deployment
+        id: latest
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=github-pages&per_page=1" --jq '.[0].id // empty' 2>/dev/null || true)
+          if [[ "$id" =~ ^[0-9]+$ ]]; then echo "id=$id" >> "$GITHUB_OUTPUT"; fi
+      - name: Restore successful deployment marker
+        if: steps.latest.outputs.id != ''
+        id: marker
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: .deployment-marker.json
+          key: dales-pages-deployed-v2-${{ steps.latest.outputs.id }}
+      - name: Check public inventory for changes
+        id: manifest
+        env:
+          DALES_DEPLOYMENT_MARKER: ${{ steps.marker.outputs.cache-hit == 'true' && '.deployment-marker.json' || '' }}
+        run: node scripts/build-inventory.mjs --prepare
+      - name: Restore previously published sale photos
+        if: steps.manifest.outputs.changed == 'true'
+        id: photos
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: .public-photo-cache
+          key: dales-public-photos-v2-${{ steps.manifest.outputs.photo_hash }}
+          restore-keys: dales-public-photos-v2-
       - name: Prepare existing site
+        if: steps.manifest.outputs.changed == 'true'
         run: |
           mkdir -p _site
           cp -R index.html logo.png favicon.png CNAME robots.txt sitemap.xml inventory staff checkin _site/
           touch _site/.nojekyll
       - name: Build public vehicle pages and sitemap
+        if: steps.manifest.outputs.changed == 'true'
         id: inventory
-        env:
-          DALES_MERCHANT_STORE_CODE: ${{ vars.DALES_MERCHANT_STORE_CODE }}
         run: node scripts/build-inventory.mjs _site
+      - name: Cache current public sale photos
+        if: steps.inventory.outputs.complete == 'true' && steps.photos.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .public-photo-cache
+          key: dales-public-photos-v2-${{ steps.manifest.outputs.photo_hash }}
       - uses: actions/upload-pages-artifact@v3
-        if: steps.inventory.outputs.changed == 'true'
+        if: steps.manifest.outputs.changed == 'true'
         with:
           path: _site
   deploy:
@@ -50,3 +96,23 @@ jobs:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
+      - name: Record successful deployment
+        if: needs.build.outputs.complete == 'true'
+        id: marker
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FINGERPRINT: ${{ needs.build.outputs.fingerprint }}
+        run: |
+          result=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=github-pages&per_page=1" --jq '.[0] | [.id, .sha] | @tsv' 2>/dev/null || true)
+          read -r id sha <<< "$result"
+          if [[ "$id" =~ ^[0-9]+$ && "$sha" == "$GITHUB_SHA" && "$FINGERPRINT" =~ ^[0-9a-f]{64}$ ]]; then
+            printf '{"fingerprint":"%s","complete":true}\n' "$FINGERPRINT" > .deployment-marker.json
+            echo "id=$id" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save deployment marker
+        if: steps.marker.outputs.id != ''
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .deployment-marker.json
+          key: dales-pages-deployed-v2-${{ steps.marker.outputs.id }}

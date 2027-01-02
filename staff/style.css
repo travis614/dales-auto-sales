@@ -238,3 +238,24 @@
 @media(max-width:550px){.appointment-alert{top:auto;bottom:12px;right:12px;max-height:65dvh}}@media print{.appointment-alert{display:none!important}}
 
 .simple-manager-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(235px,1fr));gap:14px}.simple-manager-link{background:var(--blue);color:#fff;border-radius:12px;padding:24px 20px;display:grid;gap:8px;text-decoration:none;min-height:112px}.simple-manager-link strong{font-size:1.35rem}.simple-manager-link span{font-size:1rem}.simple-manager-link.secondary{background:#edf4fa;border:1px solid #b8d1e3;color:var(--navy)}
+
+/* Staff policy library */
+.policy-shell{max-width:1040px;margin-inline:auto}
+.policy-home-link{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:15px 18px;margin:0 0 18px;border:1px solid #d7d7d7;border-left:5px solid #a9141d;border-radius:8px;background:#fff;color:#252525;text-decoration:none}
+.policy-home-link:hover,.policy-home-link:focus-visible{border-color:#a9141d;background:#fff6f6}
+.policy-home-link strong{font-size:1.08rem;color:#a9141d}
+.policy-home-link span{font-size:.9rem;color:#565b62}
+.policy-letter{max-width:780px;margin-inline:auto;padding:clamp(20px,4vw,36px)}
+.policy-letter-logo{display:block;max-width:160px;max-height:100px;object-fit:contain;margin:0 0 20px}
+.policy-letter h2{margin:0 0 20px}
+.policy-letter p{line-height:1.65;margin:0 0 18px}
+.policy-filter{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:14px;margin:16px 0 8px}
+.policy-entry{display:flex;justify-content:space-between;align-items:center;gap:14px;border-top:1px solid #e4e4e4;padding:14px 0}
+.policy-entry h3{font-size:1rem;margin:0 0 6px;line-height:1.4}
+.policy-entry p{font-size:.86rem;margin:0}
+.policy-entry button{flex-shrink:0}
+.policy-count{font-size:.86rem;margin:12px 0}
+.policy-document{scroll-margin-top:12px}
+.policy-actions{margin:12px 0;flex-wrap:wrap}
+.policy-preview{display:block;width:100%;height:min(80vh,850px);border:1px solid #ddd;background:#eee;border-radius:5px}
+@media(max-width:640px){.policy-filter{grid-template-columns:1fr}.policy-entry{align-items:flex-start;flex-direction:column}.policy-entry button{width:100%}.policy-home-link{align-items:flex-start;flex-direction:column}.policy-preview{height:65vh}}

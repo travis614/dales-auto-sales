@@ -32,7 +32,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test public inventory build
-        run: node --test tests/inventory-seo.test.mjs
+        run: node --test tests/inventory-seo.test.mjs tests/policy-library.test.cjs
       # Exact deployment ID avoids an outdated marker when a listing is changed
       # and then reverted. Failed or unmarked deployments are retried.
       - name: Identify latest Pages deployment

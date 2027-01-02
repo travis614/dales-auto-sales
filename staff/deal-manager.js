@@ -152,7 +152,7 @@ async function dealDownload(action,{preview=false,collect=false}={}){
   bytes=await DalesDealDocuments.contract(PDFLib,await dealFetchLogo(),d,totals,terms,p);file='Dales-Retail-Installment-Contract-Draft.pdf';title='Retail installment contract (draft)';
  }else{
   if(!d.condition||!d.warranty)throw Error('Select condition and matching Buyers Guide warranty status.');
-  const r=await fetch('/staff/assets/dales-print-logo.png');if(!r.ok)throw Error('Purchase order logo unavailable.');
+  const r=await fetch('/logo.png?v=transparent-2027-1');if(!r.ok)throw Error('Purchase order logo unavailable.');
   bytes=await DalesPurchaseOrder.generate(PDFLib,await r.arrayBuffer(),d,fees,totals,payment,{sample});file=sample?'Dales-SAMPLE-Purchase-Order.pdf':'Dales-Purchase-Order.pdf';title=sample?'Sample purchase order':'Vehicle purchase order';
  }
  if(epoch!==authEpoch)return;
